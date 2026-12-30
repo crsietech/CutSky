@@ -29,6 +29,15 @@ Right-click a timeline clip to find automatic scene splitting, silence removal, 
 </details>
 
 <details>
+<summary>Export a timeline or selected clips</summary>
+
+Choose the export range, frame rate, codec and bitrate. The preview shows one selected clip at 1080p and 24 fps using H.264.
+
+![CutSky export settings with a selected clip, video preview and output summary](assets/cutsky-export.png)
+
+</details>
+
+<details>
 <summary>Browse text presets</summary>
 
 ![CutSky on Windows with text presets, video preview, clip controls and timeline](assets/cutsky-text.jpg)
