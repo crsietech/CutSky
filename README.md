@@ -6,7 +6,34 @@ CutSky is an open-source desktop video editor maintained by [Ramesh](https://git
 
 [Downloads](https://github.com/crsietech/CutSky/releases) · [Browse 280 presets](docs/CATALOG.md) · [Sticker Studio](docs/STICKER_STUDIO.md) · [Report a problem](https://github.com/crsietech/CutSky/issues) · [Website](https://crsie.com)
 
+![CutSky with automatic captions, lyric styles, single-voice narration and the video timeline](assets/cutsky-captions.png)
+
+### Explore the editor
+
+<details>
+<summary>Write dialogue for multiple speakers</summary>
+
+Assign a voice to each speaker, then set the pause between lines. This example uses Elizabeth and Mark with a quarter-second pause.
+
+![Two-speaker dialogue settings beside the CutSky video preview](assets/cutsky-dialogue.png)
+
+</details>
+
+<details>
+<summary>Split scenes, remove silence and track a subject</summary>
+
+Right-click a timeline clip to find automatic scene splitting, silence removal, vertical reframing, face tracking and audio tools.
+
+![CutSky clip menu showing automatic edits, tracking and voice controls](assets/cutsky-clip-tools.png)
+
+</details>
+
+<details>
+<summary>Browse text presets</summary>
+
 ![CutSky on Windows with text presets, video preview, clip controls and timeline](assets/cutsky-text.jpg)
+
+</details>
 
 <details>
 <summary>View the media library and timeline</summary>
