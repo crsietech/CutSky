@@ -6,6 +6,15 @@ CutSky is an open-source desktop video editor maintained by [Ramesh](https://git
 
 [Downloads](https://github.com/crsietech/CutSky/releases) · [Browse 280 presets](docs/CATALOG.md) · [Sticker Studio](docs/STICKER_STUDIO.md) · [Report a problem](https://github.com/crsietech/CutSky/issues) · [Website](https://crsie.com)
 
+![CutSky on Windows with text presets, video preview, clip controls and timeline](assets/cutsky-text.jpg)
+
+<details>
+<summary>View the media library and timeline</summary>
+
+![CutSky Showcase project with the source clip, timeline thumbnails and audio waveform](assets/cutsky-editor.jpg)
+
+</details>
+
 ## Get the desktop app · 0.2.14 preview 1
 
 Check [Releases](https://github.com/crsietech/CutSky/releases) for published files and [Actions](https://github.com/crsietech/CutSky/actions/workflows/cutsky.yml) for build progress. Only files attached to a release are available for public download. This is a preview. Back up existing projects before editing them.
