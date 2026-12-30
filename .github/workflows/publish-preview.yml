@@ -35,7 +35,11 @@ jobs:
           release=$(gh api "repos/$GH_REPO/releases/tags/$tag")
           [[ $(jq -r .prerelease <<< "$release") == true ]]
           # Only publish builds matching the source code in the preview tag.
-          gh api "repos/$GH_REPO/compare/$sha...$tag" | jq -e '.status=="identical" or (.status=="ahead" and (.files|length)<300 and all(.files[]; (.filename|test("^(docs/|[.]github/|README.md$|THIRD_PARTY_NOTICES.md$|scripts/BuildLocalSetup.ps1$|src/crates/concat-text/fonts/LICENSE-)"))))'
+          comparison=$(gh api "repos/$GH_REPO/compare/$sha...$tag")
+          if [[ $(jq -r .status <<< "$comparison") == behind ]]; then
+            comparison=$(gh api "repos/$GH_REPO/compare/$tag...$sha")
+          fi
+          echo "$comparison" | jq -e '.status=="identical" or (.status=="ahead" and (.files|length)<300 and all(.files[]; (.filename|test("^(docs/|[.]github/|README.md$|THIRD_PARTY_NOTICES.md$|scripts/BuildLocalSetup.ps1$|src/crates/concat-text/fonts/LICENSE-)"))))'
           gh api "repos/$GH_REPO/actions/runs/$BUILD/jobs" --paginate --jq '.jobs[]|select(.conclusion=="success")|.name' > jobs.txt
           mkdir packages
           for arch in x86_64 arm64 aarch64; do
