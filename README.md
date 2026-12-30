@@ -1,184 +1,83 @@
-<p align="center"><img src="assets/icons/cutsky.png" width="104" alt="CutSky"></p>
+<p align="center"><img src="assets/icons/cutsky.png" width="96" alt="CutSky icon"></p>
 
 # CutSky
 
-CutSky is an open-source desktop video editor developed and maintained by [Ramesh](https://github.com/crsietech).
+CutSky is an open-source desktop video editor maintained by [Ramesh](https://github.com/crsietech). Cut a sequence, clean up dialogue, generate captions, track a subject and export a finished video from the same project.
 
-[Website](https://crsie.com) · [Contact](mailto:crsietech@gmail.com) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Downloads](https://github.com/crsietech/CutSky/releases) · [Browse 280 presets](docs/CATALOG.md) · [Sticker Studio](docs/STICKER_STUDIO.md) · [Report a problem](https://github.com/crsietech/CutSky/issues) · [Website](https://crsie.com)
 
-CutSky is an independent fork of [Concat](https://github.com/jub0t/Concat), originally developed by Jareer Abdullah and contributors. The original copyright notices remain in the source. CutSky changes are © 2026 Ramesh and licensed under AGPL-3.0-or-later.
+## Get the desktop app
 
-## Windows build · 30 December 2026
+Check [Releases](https://github.com/crsietech/CutSky/releases) for published files and [Actions](https://github.com/crsietech/CutSky/actions/workflows/cutsky.yml) for build progress. Only files attached to a release are available for public download. This is a preview. Back up existing projects before editing them.
 
-Run `CutSky.exe` from the extracted application folder with its DLLs in place, or use `CutSky-Setup.exe`. This unsigned test build has no automatic installer updates.
+| System | Build target | How to open it |
+| --- | --- | --- |
+| Windows | x64 installer | Run the unsigned setup, then search Start for **CutSky**. |
+| macOS | Apple silicon and Intel disk images | Choose arm64 for Apple silicon or x86_64 for Intel. Copy CutSky to Applications. Preview builds are not notarized. |
+| Linux | x86_64 and ARM64 archives | Extract the whole archive and run `./CutSky` inside it. Keep the adjacent libraries in place. |
 
-In Remove BG, choose **Add object** or **Remove object**, mark the object in the preview, then apply the selection. Smart selection requires the brush model. Feathering fades inward and automatic edge cleanup also runs on custom selections.
+The desktop releases do not include Android or iOS apps. The preview has no automatic installer updates.
 
-## Upstream documentation
+## Start a project
 
-The following documentation describes the original Concat project. Its downloads, sponsors, support channels and release information refer to Concat.
+1. Choose **New project**, set a frame rate and choose a canvas. Try 16:9 for a landscape edit or 9:16 for a vertical clip.
+2. Import media, drag it to a timeline track and trim the ends. Select a clip to open its controls.
+3. Add a title or generate captions. Scrub the preview to check timing, especially after a speed change.
+4. Export a short test first to check audio, masks and color on the target device. The **Documentation** link opens the bundled offline guide.
 
-<details>
-<summary>Read the original Concat documentation</summary>
+## What you can do
 
-<p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
-</p>
+| Area | Tools and examples |
+| --- | --- |
+| Timeline | Stack video, audio, titles and shapes. Split, trim, ripple, merge, group or ungroup clips. Use a magnetic timeline, multiple sequences, project templates and undo. |
+| Timing and animation | Adjust speed curves, reverse footage, freeze frames and animate position, scale, rotation, opacity, volume and effect parameters. Set anchor points, easing and entrance, exit or loop animations. |
+| Background removal | Choose automatic, person or object selection. Refine the result with **Add object**, **Remove object**, brush or eraser. Feather fades inward. Edge cleanup also runs on custom selections. |
+| Masks and compositing | Stack keyframed masks, use chroma key, remove a flat backdrop, adjust color tolerance, crop, flip and combine layers with blend modes. |
+| Tracking | Mark points inside the visible crop, follow faces or eyes, track camera movement, spotlight selected subjects or attach stickers. Camera and sticker tracking create editable motion keys. |
+| Portraits and repair | Adjust brightness, smooth skin, apply makeup or reshape features, brighten eyes, adjust eye contact, blur faces, stabilize shots and enhance soft footage. |
+| Color and effects | Inspect the RGB parade, luma waveform, histogram and vectorscope. Try Film Damage, Motion Trails, Cinematic Bars, Portrait Relight, Radial Blur, RGB Split or Speed Lines. |
+| Titles and graphics | Style text with strokes, shadows, backgrounds and multilingual fonts, including Telugu. Build shapes with gradients and outlines. |
+| Captions and lyrics | Transcribe speech, choose caption or lyric styles, adjust words per line and import or export SRT subtitles. Check word timing manually for singing. |
+| Audio | Record voiceovers, cut silence, isolate speech, reduce noise, normalize loudness, change pitch, fade clips and apply voice effects. |
+| Narration and dialogue | Generate a single voice or assign speakers and pauses to dialogue lines. Use saved voice samples, system voices, Kokoro, OmniVoice, Piper Telugu or online Edge TTS where available. Use samples with permission. |
+| Stickers | Search 734 built-in stickers, including 222 marked as animated. Choose from 38 animation presets. Make stickers from images or text, animate them, track placement or review suggested additions. **AI Gen** supports configured ComfyUI, WebUI and compatible cloud providers. |
+| Motion graphics | Edit template text and colors or render custom HTML and Remotion projects. Use transparent ProRes 4444 overlays or full-frame graphics. |
+| Exchange and export | Import cuts from OTIO or EDL. Export OTIO, EDL or FCPXML. Check transitions and effects after interchange. Video encoding options depend on the OS and installed hardware. |
+| Workspace | Customize keyboard shortcuts, layout, language and GPU use. Follow long jobs in the activity display. Advanced users can enable the local editing API. |
 
-<h1 align="center">Concat</h1>
-<h3 align="center">The free, open-source, cross-platform video editor.</h3>
+### Browse the included styles
 
-<div align="center">
+[The catalog](docs/CATALOG.md) lists **54 video effects, 57 filters, 29 transitions, 25 audio effects, 60 caption and lyric styles and 55 title presets**. Each name links to the actual preset definition.
 
-<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat editor" width="100%" />
+### Refine a cutout
 
-<p align="center">
-  <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
-  <a href="https://github.com/jub0t/Concat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jub0t/Concat/ci.yml?style=flat&logo=githubactions&logoColor=F8F8F8&label=Build&labelColor=000000" alt="Build Status" /></a>
-  <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/badge/Version-0.2.14-0568FD?style=flat&logo=semver&logoColor=F8F8F8&labelColor=212123" alt="Concat Version 0.2.14" /></a>
-  <a href="https://discord.gg/DVuPfpXfqP"><img src="https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=flat&logo=discord&logoColor=F8F8F8&labelColor=000000" alt="Join Concat Discord" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-0568FD?style=flat&logo=gnu&logoColor=F8F8F8&labelColor=212123" alt="License: AGPL-3.0-or-later" /></a>
-</p>
+Select the clip and open **Remove BG**. Run automatic removal first. Choose **Add object** to keep a missing object, or **Remove object** to exclude one. Mark the object in the preview and choose **Apply selection**. This changes the cutout mask. It does not reconstruct scenery hidden behind an object.
 
-<p align="center">
-  <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concatapp.com/"><img src="assets/download_button.svg" alt="Download Concat" width="251" /></a>
-  <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
-</p>
+Use the brush and eraser for manual fixes. Increase **Feather** to soften the inside edge or set it to zero for a sharper outline. Check fast motion and occlusions at several points in the clip.
 
-**🇬🇧 English** · [🇩🇪 Deutsch](docs/README.de.md) · [🇪🇸 Español](docs/README.es.md) · [🇫🇷 Français](docs/README.fr.md) · [🇮🇹 Italiano](docs/README.it.md) · [🇳🇱 Nederlands](docs/README.nl.md) · [🇵🇱 Polski](docs/README.pl.md) · [🇧🇷 Português (Brasil)](docs/README.pt-BR.md) · [🇷🇺 Русский](docs/README.ru.md) · [🇺🇦 Українська](docs/README.uk.md) · [🇹🇷 Türkçe](docs/README.tr.md) · [🇦🇿 Azərbaycanca](docs/README.az.md) · [🇭🇷 Hrvatski](docs/README.hr.md) · [🇭🇺 Magyar](docs/README.hu.md) · [🇮🇩 Bahasa Indonesia](docs/README.id.md) · [🇻🇳 Tiếng Việt](docs/README.vi.md) · [🇹🇭 ไทย](docs/README.th.md) · [🇯🇵 日本語](docs/README.ja.md) · [🇰🇷 한국어](docs/README.ko.md) · [🇨🇳 简体中文](docs/README.zh-Hans.md) · [🇹🇼 繁體中文](docs/README.zh-TW.md) · [🇸🇦 العربية](docs/README.ar.md) · [🇮🇱 עברית](docs/README.he.md) · [🇮🇷 فارسی](docs/README.fa.md) · [🇮🇳 हिन्दी](docs/README.hi.md) · [🇵🇰 اردو](docs/README.ur.md) · [🇧🇩 বাংলা](docs/README.bn.md)
+### Requirements and privacy
 
-## Paid Sponsors
+- Basic timeline editing works locally. Some models, effects and libraries need an initial download. Smart selection needs the brush model.
+- Edge TTS and cloud sticker generation send input to the chosen service. For local work, choose offline voices and local sticker providers. Keep provider keys out of projects and issue reports.
+- HTML motion rendering requires Python, Playwright, a compatible browser and an FFmpeg executable. Remotion requires Node.js and the project dependencies. Only render projects you trust.
+- Point, face and eye follow can produce replacement media. Undo restores the previous reference. Generic sticker tracking follows image detail at the selected location and can drift when the subject disappears.
 
-<table width="100%">
-  <tr>
-    <td align="center">
-      <a href="https://proxyon.io/?ref=RyT0teOs"><img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/proxyon_sponsor_logo.png" alt="Proxyon" width="80" /></a><br />
-      <a href="https://proxyon.io/?ref=RyT0teOs"><b>Proxyon</b></a><br />
-      <sub>Pay-as-you-go proxies for developers<br />Use code <code>JUB0T</code> for 20% off</sub>
-    </td>
-      <td align="center">
-      <a href="mailto:jub0trd@gmail.com"><b>Contact to advertise</b></a><br />
-      <sub>Put your product in front of the people who edit with Concat.<br /><a href="mailto:jub0trd@gmail.com">jub0trd@gmail.com</a></sub>
-    </td>
-  </tr>
-</table>
+[Keyboard shortcuts](docs/KEYBOARD_SHORTCUTS.md) · [Automation and MCP](docs/MCP.md) · [Diagnostic logs](docs/LOGGING.md)
 
-</div>
+## Build and verify
 
-> [!IMPORTANT]
-> **The official Concat website is [concatapp.com](https://concatapp.com/).** Official builds come only from there and from [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat is free and has no ads, so a copy that costs money or shows ads is not from us.
-
-## About
-
-Concat is a free, open-source video editor for macOS, Windows, Linux and Android. It covers what most edits need: auto-captions, voice isolation, text-to-speech, background removal, animations and keyframes, effects and titles, multi-track cutting, 4K export. With none of the catches: no watermark, no account, no subscription, no upload.
-
-Everything runs on your machine. Install it, drop in footage, cut. The AI models for captions, voices and cutout download once from Settings and work offline after that. Your footage never leaves your disk.
-
-**Good for:** TikTok, Reels and Shorts, YouTube videos, tutorials and screen recordings, podcast clips, memes.
-
-**Also for machines:** a built-in MCP server for AI agents (`concat --mcp`, [set up](docs/MCP.md)) and a JSON-RPC API for scripts, so they can cut video with it too.
-
-## Highlights
-
-- 🚫 **No watermarks. No account. No paywall.** Ever.
-- 🔒 **100% local.** Nothing uploads, the AI included. Works offline.
-- 💬 **Auto-captions.** In the language you speak, made on your machine, styled and on the timeline.
-- 🎤 **Voice isolation.** Pull a voice out of its music or its noise, or take it out, each part at its own level.
-- 🗣️ **Text-to-speech + voice cloning.** A free local voice, or any voice from a few seconds of a recording. On the desktop.
-- 🧍 **Background removal, chroma key and masks.** People and objects cut out for you, a green screen that keys itself, and a stack of masks on every clip, each with its own mode and keyframes.
-- 🌀 **In, Out and Loop animations.** For clips, pictures, titles and shapes. Every one plays on its card before you pick it.
-- 🎨 **AI Sticker Studio ([docs/STICKER_STUDIO.md](docs/STICKER_STUDIO.md)).** 640+ built-in static & animated viral stickers across 31 categories, offline 27-preset procedural animator, ComfyUI / SD WebUI / Cloud AI sticker generation with 4 GB low-VRAM support, Lottie/SVG/alpha import & export, motion tracking, anchor pivots, and Smart Auto Stickers.
-- ✨ **100+ effects, filters and transitions, 25 sound effects.** Cinematic looks, shakes and impacts, retro, wipes, all live in the preview. A transition is a clip you move and trim like any other.
-- 🎞️ **Keyframes.** Position, scale, size, rotation, opacity, volume, effect parameters. Curve editor built in.
-- 🏃 **Speed ramps and curves.** Constant or drawn, smooth or straight. Freeze frames and reverse.
-- 🪄 **Enhance and Stabilize.** Restore soft or old footage, up to 2K. Steady a shaky shot.
-- ✂️ **Cut fast, cut exact.** Split, trim, ripple, merge, linked captions and overlays, a magnetic timeline if you want it. Every cut lands on the frame, the same in the preview and the export.
-- 🎚️ **Multi-track, multi-timeline.** Stack video, stills, titles and shapes on as many tracks as you like. Several cuts in one project. Blend modes, crop, flips.
-- 📝 **Titles and shapes.** Fonts, stroke, shadow, plates, colour emoji, and presets for Arabic, Chinese, Hindi, Thai and eight more languages. Shapes with gradients, stars, outlines and shadows.
-- 🎙️ **Voiceover and one-switch voice cleanup.** Record over your cut. Denoise, enhance voice, level the loudness. Plus chipmunk, robot, telephone and friends.
-- 📤 **Export.** H.264, HEVC, AV1, on your computer's own encoder. Up to 4K 60, 10-bit colour.
-- ⚡ **Fast.** Proxies built in, so 4K scrubs smoothly. Titles paint on every core, and every effect is ready the moment the window opens.
-- 🛟 **Keeps going on any machine.** When the graphics chip gives up, the preview keeps drawing.
-- 🤖 **Scriptable.** An MCP server built in, so Claude and other AI agents can edit with it ([one line to set up](docs/MCP.md)), and a JSON-RPC API for scripts. A build from source adds a command-line tool.
-- 🖥️ **macOS, Windows, Linux, Android.** 27 languages. Same app, same project files.
-
-## Download
-
-Two ways in:
-
-1. **[The website](https://concatapp.com/)** hands you the right build for your machine. Start here.
-2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** has every build for every platform, with installers, packages and checksums. For when you want to pick.
-
-Concat is in **beta**: it works, and it still has edges. [Say so](https://github.com/jub0t/Concat/issues) when you find one.
-
-**Platforms**
-
-- ✅ **Windows** · x86_64 (ARM builds are paused, see [#326](https://github.com/jub0t/Concat/issues/326)). A setup and an `.msi`. If SmartScreen stops an unsigned build: **More info** › **Run anyway**
-- ✅ **macOS** · Intel and Apple silicon. If macOS refuses to open an unsigned build: `xattr -dr com.apple.quarantine /Applications/Concat.app`
-- ✅ **Linux** · x86_64 and ARM. `.deb`, `.rpm`, `.AppImage` and an Arch package. Also a Flatpak on **[Flatpark](https://flatpark.org/apps/app.concat.editor/)**, a community Flatpak remote that wraps the x86_64 `.deb` of each release and updates with it
-- ✅ **Android** · phones and tablets
-
-✅ Supported · 🚧 Work in progress · 🧪 To be tested
-
-**System requirements** and the optional model sizes are on [the website](https://concatapp.com/guides/system-requirements).
-
-**[Code signing policy](CODE_SIGNING.md)**: why the Windows builds are not signed yet, and what Concat sends over the network (nothing you did not ask for).
-
-## Build from source
-
-You need Rust 1.93 or newer (see `rust-version` in `src/Cargo.toml`), the FFmpeg 7+ development libraries, cmake and a C++ compiler.
-
-- **macOS:** `brew install ffmpeg`
-- **Windows:** from [FFmpeg's Windows downloads](https://ffmpeg.org/download.html#build-windows), take BtbN's `win64-gpl-shared` build (the one CI uses), unpack it and point `FFMPEG_DIR` at it
-- **Linux:** use your distro's FFmpeg if it is version 7 or newer, otherwise use a BtbN `shared` build with `FFMPEG_DIR` like on Windows
-
-Then:
+Install the [pinned Rust toolchain](src/rust-toolchain.toml), a C++ compiler, CMake, libclang and FFmpeg development libraries. On Windows point `FFMPEG_DIR` at a shared FFmpeg build with headers and import libraries. See the [desktop workflow](.github/workflows/cutsky.yml) for platform packages, ONNX Runtime and packaging steps.
 
 ```sh
 cd src
-cargo run -p concat          # the editor window
+cargo build --locked --profile quick -p concat --bin concat
+cargo test --locked --lib -p concat-doc -p concat-effects -p concat-export -p concat-stickers -p concat-vision
 ```
 
-Other useful commands:
+The workspace keeps the original crate and binary name `concat`. The packaging step applies the CutSky name. On Windows, these five library suites reported **312 passed, 2 ignored** on 30 December 2026. These checks cover components. They do not verify every model, GPU, operating system or interactive workflow.
 
-```sh
-cargo build --profile app -p concat   # the shipping binary (fat LTO, stripped)
-cargo test                            # run the test suite
-cargo fmt --check && cargo clippy --all-targets -- -D warnings   # what CI checks
-```
+## Credits and support
 
-If you change text the interface shows, run `python3 scripts/locales.py` from the repo root so the string inventory stays in sync. Full details live in [CONTRIBUTING.md](CONTRIBUTING.md).
+CutSky is an independent fork of [Concat](https://github.com/jub0t/Concat) by Jareer Abdullah and contributors. CutSky changes © 2026 Ramesh. See the [AGPL-3.0-or-later license](LICENSE), [third-party notices](THIRD_PARTY_NOTICES.md) and [upstream documentation](https://github.com/jub0t/Concat#readme).
 
-## How to Contribute
-
-> [!IMPORTANT]
-> The best way to contribute is to grab a build from the [Releases](https://github.com/jub0t/Concat/releases) page and use it: find where it breaks, and say where it could be better.
->
-> Ready to write code? [CONTRIBUTING.md](./CONTRIBUTING.md) covers setup, the layout of the tree, the checks to run, and how contributions are licensed. Driving Concat from a script, a service or an agent? [The developer docs](https://concatapp.com/docs) cover the Concat API over JSON-RPC; [docs/MCP.md](docs/MCP.md) connects an AI agent over MCP. [This Discussion](https://github.com/jub0t/Concat/discussions/3) is where the project was announced.
-> 
-> Contributors can claim a `@Contributor` role in the Discord server: just ask.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=jub0t%2Fconcat&type=date&releases=&legend=bottom-right">
- <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=jub0t/concat&type=date&legend=bottom-right" />
-</a>
-
-## Contributors
-
-<a href="https://github.com/jub0t/Concat/graphs/contributors">
-  <img alt="Contributors" src="https://contrib.rocks/image?repo=jub0t/concat">
-</a>
-
-## Licence
-
-- Concat is free software under [AGPL-3.0-or-later](LICENSE).
-- The code, without the Concat name and logo, is also free for closed-source products while you earn under US$100,000 a year, under the [Free Licence](LICENSE-FREE.md).
-- Above that there is a yearly [commercial licence](LICENSE-COMMERCIAL.md); [LICENSING.md](LICENSING.md) says which one fits you.
-
-## DMCA
-
-If you believe something in this repository, its releases, or a package or model it distributes infringes your copyright, email [jub0trd@gmail.com](mailto:jub0trd@gmail.com) with a description of the work you own, a link to where the infringing material appears here, your contact details, a statement that you believe in good faith the use is not authorised by you, your agent, or the law, and a statement, under penalty of perjury, that the notice is accurate and that you are the owner or authorised to act for the owner, signed with your physical or electronic signature; valid notices are acted on promptly, and anyone whose material is removed may send a counter-notice to the same address.
-
-</details>
+[Email Ramesh](mailto:crsietech@gmail.com) or [open an issue](https://github.com/crsietech/CutSky/issues) with your version, operating system, steps to reproduce and expected result. Remove private media and personal paths before attaching logs.

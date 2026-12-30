@@ -3,7 +3,7 @@ param([Parameter(Mandatory)][string]$Bundle, [Parameter(Mandatory)][string]$Outp
 $ErrorActionPreference = "Stop"
 $files = @(Get-Item "$Bundle/CutSky.exe", "$PSScriptRoot/../LICENSE", "$PSScriptRoot/../THIRD_PARTY_NOTICES.md", "$PSScriptRoot/../CUTSKY.md")
 $files += @(Get-ChildItem -LiteralPath $Bundle -File -Filter "*.dll")
-$files += Get-Item "$PSScriptRoot/../docs/CutSky-Guide.html"
+$files += Get-Item "$PSScriptRoot/../docs/CutSky-Guide.html", "$PSScriptRoot/../src/crates/concat-text/fonts/LICENSE-NotoSansTelugu.txt"
 $edge = Join-Path $Bundle 'edge_tts-7.4.3-py3-none-any.whl'
 if (Test-Path -LiteralPath $edge) { $files += @(Get-Item -LiteralPath $edge) }
 foreach ($model in 'slimsam-77-encoder.onnx','slimsam-77-decoder.onnx','SlimSAM-NOTICE.txt','Apache-2.0.txt') {
