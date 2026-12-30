@@ -19,7 +19,10 @@ use std::path::Path;
 
 use concat_core::animate::{Ease as AnimEase, Key as AnimKey, MaskTracks, RidingMask, Track};
 use concat_core::mask::{MaskMode as EngineMode, MaskShape as EngineShape, ShapeMask, StackedMask};
-use concat_core::motion::{Cycle, Looping, Motion as EngineMotion, Move as EngineMove, Moving};
+use concat_core::motion::{
+    Cycle, Looping, Motion as EngineMotion, MotionEase, MotionOpts as EngineMotionOpts,
+    Move as EngineMove, Moving,
+};
 use concat_doc::model::{
     Animated, Background, Blend, Content, Ease, Effect, Entry, Item, ItemId, LaneId, Mask,
     MaskMode, MaskShape, MaskSource, Media, MediaKind, Model, Motion, SequenceId, Take, TimeMap,
@@ -201,6 +204,7 @@ fn clip_of(
                 audio_stream: cut.stream,
                 color_range: file.range.as_ref().and_then(crate::engine_range),
                 source_start: (timing.source_start - shift).max(0.0),
+                hidden: item.picture.hidden,
                 muted: item.sound.muted,
                 volume: base(item, &item.sound.volume),
                 fade_in: dur(item.sound.fade_in),
@@ -269,6 +273,8 @@ fn clip_of(
                     }
                     _ => String::new(),
                 },
+                anchor: [item.picture.anchor_x, item.picture.anchor_y],
+                loop_duration: item.picture.sticker.as_ref().and_then(|s| s.loop_duration),
                 voice: voice_of(item, file, cut.stream, kind, project_dir),
                 ..blank(kind)
             })
@@ -546,6 +552,14 @@ pub fn motion(motion: &Motion) -> Option<EngineMotion> {
             seconds: len(m.len),
         })
     };
+    let opts = |o: &concat_doc::model::MotionOpts| EngineMotionOpts {
+        delay: o.delay.clamp(0.0, 5.0),
+        speed: o.speed.clamp(0.2, 4.0),
+        intensity: o.intensity.clamp(0.0, 3.0),
+        direction: o.direction.clamp(-180.0, 180.0),
+        easing: MotionEase::parse(&o.easing),
+        loop_count: o.loop_count,
+    };
     let engine = EngineMotion {
         enter: motion.enter.as_ref().and_then(moving),
         exit: motion.exit.as_ref().and_then(moving),
@@ -556,6 +570,9 @@ pub fn motion(motion: &Motion) -> Option<EngineMotion> {
                 amount: l.amount,
             })
         }),
+        enter_opts: opts(&motion.enter_opts),
+        exit_opts: opts(&motion.exit_opts),
+        cycle_opts: opts(&motion.repeat_opts),
     };
     (!engine.is_empty()).then_some(engine)
 }

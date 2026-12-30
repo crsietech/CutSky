@@ -396,6 +396,70 @@ pub fn catalogue() -> Vec<Tool> {
             "Gives a title's words back to its own look: every look of their own between the characters `start` and `end`, or on all of its words when they are left out.",
             "clearTextStyles",
         ),
+        method(
+            "caption_templates_list",
+            "List caption & lyrics templates",
+            "Lists all built-in (40) and user-saved animated caption/lyrics templates with their layout, styling, word looks, animation config, and localized sample text.",
+            "captions.styles",
+            Raw,
+        )
+        .reading(),
+        method(
+            "captions_generate",
+            "Generate AI captions",
+            "Starts offline AI speech recognition on `clipId` using `model` (from `models_list`) and optional `language` code (\"en\", \"te\", \"ta\", \"hi\", or omitted for auto-detect). Emits `captions.done` with word-level timestamps; place them with `captions_place`.",
+            "captions.transcribe",
+            Raw,
+        ),
+        method(
+            "lyrics_generate",
+            "Generate timed lyrics",
+            "Starts offline speech/lyric transcription on `clipId` using `model` and optional `language` code (omitted for auto-detect). Produces word-level timestamps for karaoke/lyrics styling; place them with `captions_place`.",
+            "captions.transcribe",
+            Raw,
+        ),
+        method(
+            "captions_place",
+            "Place timed captions or lyrics",
+            "Places word-timed `segments` onto a caption lane over `clipId` in one undoable edit, applying any template `style` id from `caption_templates_list`, `placement` (\"top\", \"middle\", \"bottom\"), `size` (\"small\", \"medium\", \"large\"), and optional `layout` (`wordsPerLine` 1-8, `charsPerLine`, `linesPerScreen`).",
+            "captions.place",
+            Summary,
+        ),
+        method(
+            "captions_list",
+            "List captions & word timestamps",
+            "Lists every caption row on the timeline (or one `laneId`) with exact start/end times, text, word-level timestamps, and keyword flags.",
+            "captions.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "caption_word_timestamps_edit",
+            "Edit captions & word timestamps",
+            "Applies one or more validated caption edits (`setText`, `split`, `merge`, `shift`, `keyword`, `delete`, `replace`) in a single undoable step.",
+            "captions.edit",
+            Raw,
+        ),
+        command(
+            "caption_style_update",
+            "Update caption style, preset, or animation",
+            "Updates a caption lane's shared look, applied preset, or animation (`look.style.wordLooks.motion`: `kind`, `seconds`, `intensity`, `delay`, `easing`, `exitKind`, `exitSeconds`) across all captions on `trackId` in one undoable edit.",
+            "setCaptionLook",
+        ),
+        method(
+            "subtitles_import",
+            "Import SRT, VTT, ASS, or LRC subtitles",
+            "Imports a subtitle or lyric file (`file`: SRT, WebVTT, ASS/SSA with karaoke `\\kf`, or Enhanced LRC with `<mm:ss.xx>word` timestamps) preserving explicit word timestamps where present.",
+            "captions.import",
+            Summary,
+        ),
+        method(
+            "caption_video_export",
+            "Export video with animated captions",
+            "Starts rendering an open project's active timeline (with burned-in animated captions or transparent overlay using `prores4444` / `vp9` alpha) to `output` at `width`/`height` (720p/1080p/1440p/4K) and `rateNum`/`rateDen` (30 or 60 fps). Follow progress with `export_wait`.",
+            "export.run",
+            Raw,
+        ),
         Tool {
             name: "captions_add",
             title: "Add captions",
@@ -467,6 +531,29 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         )
         .reading(),
+        method(
+            "models_list",
+            "List speech models and voices",
+            "Every speech model on offer for transcription and text-to-speech (including OmniVoice 600+ languages, Kokoro, Pocket TTS, and Chatterbox), whether each is downloaded, and all available voice ids.",
+            "models.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "speech_speak",
+            "Generate text-to-speech audio",
+            "Synthesizes `text` aloud into a WAV inside the project's `audio/` folder as a background job using `model` (e.g. `omnivoice-int4`, `kokoro-82m-v1.0`, `pocket-tts`, `chatterbox-turbo-q8`), `voice` id from `models_list`, and optional `speed` (0.5-2.0). Returns a `job` id; import the output file when finished.",
+            "speech.speak",
+            Raw,
+        ),
+        method(
+            "speech_cancel",
+            "Cancel speech generation",
+            "Stops a running text-to-speech job named by `job`.",
+            "speech.cancel",
+            Raw,
+        )
+        .destroying(),
         method(
             "template_list",
             "List templates",
@@ -1087,6 +1174,42 @@ mod tests {
                 json!({ "path": "/tmp/Cut", "clipId": "c1" }),
             ),
             (
+                "caption_templates_list",
+                json!({ "language": "en" }),
+            ),
+            (
+                "captions_generate",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "model": "whisper-base", "language": "te" }),
+            ),
+            (
+                "lyrics_generate",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "model": "whisper-base" }),
+            ),
+            (
+                "captions_place",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "segments": [{ "start": 0.0, "end": 1.2, "text": "Hello world" }], "style": "concat.viral-shorts", "placement": "bottom", "size": "medium" }),
+            ),
+            (
+                "captions_list",
+                json!({ "path": "/tmp/Cut" }),
+            ),
+            (
+                "caption_word_timestamps_edit",
+                json!({ "path": "/tmp/Cut", "edits": [{ "op": "shift", "ids": ["c1"], "seconds": 0.25 }] }),
+            ),
+            (
+                "caption_style_update",
+                json!({ "path": "/tmp/Cut", "trackId": "t1", "look": { "style": { "content": "", "color": "#ffffff", "wordLooks": { "upcoming": {}, "spoken": {}, "said": {}, "keyword": {}, "otherLine": {}, "motion": { "kind": "elastic", "seconds": 0.22, "intensity": 1.1, "delay": 0.0, "easing": "spring" } } }, "offsetY": 0.35 } }),
+            ),
+            (
+                "subtitles_import",
+                json!({ "path": "/tmp/Cut", "file": "/tmp/lyrics.lrc", "placement": "bottom", "size": "medium" }),
+            ),
+            (
+                "caption_video_export",
+                json!({ "path": "/tmp/Cut", "output": "/tmp/captions.mp4", "width": 1080, "height": 1920, "rateNum": 60, "rateDen": 1, "codec": "h264" }),
+            ),
+            (
                 "captions_add",
                 json!({ "path": "/tmp/Cut", "captions": [{ "start": 0.0, "end": 1.5, "text": "Hi" }], "style": { "color": "#ffff00" }, "offsetY": 0.3 }),
             ),
@@ -1138,6 +1261,12 @@ mod tests {
             ("effects_list", json!({ "kind": "transition" })),
             ("template_list", json!({})),
             ("shapes_list", json!({})),
+            ("models_list", json!({})),
+            (
+                "speech_speak",
+                json!({ "path": "/tmp/Cut", "text": "Hello", "model": "omnivoice-int4", "voice": 5000, "speed": 1.0 }),
+            ),
+            ("speech_cancel", json!({ "job": "j1" })),
             ("clips_bounds", json!({ "path": "/tmp/Cut" })),
             (
                 "project_cover",

@@ -168,6 +168,8 @@ export component TitleBar inherits Rectangle {
     callback account-clicked(at-x: length);
     /// A view was picked from the add-panel list.
     callback add-pane(kind: PaneKind);
+    /// Reset layout was picked from the add-panel menu.
+    callback reset-layout();
     callback export-clicked();
 
     height: 32px;
@@ -278,6 +280,7 @@ export component TitleBar inherits Rectangle {
             alignment: center;
             AddPaneButton {
                 added(kind) => { root.add-pane(kind); }
+                reset-layout => { root.reset-layout(); }
             }
         }
 

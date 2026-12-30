@@ -43,4 +43,5 @@ default = 50
 entry = "effect.wgsl"
 
 [card]
-moment = 0.02
+moment = 0.0
+params = { amount = 100 }

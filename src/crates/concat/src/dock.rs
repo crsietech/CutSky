@@ -317,6 +317,86 @@ pub fn default_dock() -> Dock {
     }
 }
 
+/// Editing workspace: wider monitor & taller timeline for cutting fast.
+pub fn editing_dock() -> Dock {
+    Dock::Split {
+        columns: true,
+        ratio: 0.80,
+        first: Box::new(Dock::Split {
+            columns: false,
+            ratio: 0.54,
+            first: Box::new(Dock::Split {
+                columns: true,
+                ratio: 0.27,
+                first: Dock::leaf(PaneKind::Media),
+                second: Dock::leaf(PaneKind::Preview),
+            }),
+            second: Dock::leaf(PaneKind::Timeline),
+        }),
+        second: Dock::leaf(PaneKind::Inspector),
+    }
+}
+
+/// Color workspace: oversized monitor with keyframes below the inspector.
+pub fn color_dock() -> Dock {
+    Dock::Split {
+        columns: true,
+        ratio: 0.72,
+        first: Box::new(Dock::Split {
+            columns: false,
+            ratio: 0.70,
+            first: Dock::leaf(PaneKind::Preview),
+            second: Dock::leaf(PaneKind::Timeline),
+        }),
+        second: Box::new(Dock::Split {
+            columns: false,
+            ratio: 0.65,
+            first: Dock::leaf(PaneKind::Inspector),
+            second: Dock::leaf(PaneKind::Keyframes),
+        }),
+    }
+}
+
+/// Audio / TTS workspace: tall timeline plus side-by-side Speech & Media.
+pub fn audio_dock() -> Dock {
+    Dock::Split {
+        columns: false,
+        ratio: 0.45,
+        first: Box::new(Dock::Split {
+            columns: true,
+            ratio: 0.36,
+            first: Dock::leaf(PaneKind::Speech),
+            second: Box::new(Dock::Split {
+                columns: true,
+                ratio: 0.55,
+                first: Dock::leaf(PaneKind::Preview),
+                second: Dock::leaf(PaneKind::Media),
+            }),
+        }),
+        second: Dock::leaf(PaneKind::Timeline),
+    }
+}
+
+/// Vertical 9:16 Reels/Shorts workspace: full-height portrait preview right.
+pub fn vertical_dock() -> Dock {
+    Dock::Split {
+        columns: true,
+        ratio: 0.66,
+        first: Box::new(Dock::Split {
+            columns: false,
+            ratio: 0.52,
+            first: Box::new(Dock::Split {
+                columns: true,
+                ratio: 0.50,
+                first: Dock::leaf(PaneKind::Media),
+                second: Dock::leaf(PaneKind::Inspector),
+            }),
+            second: Dock::leaf(PaneKind::Timeline),
+        }),
+        second: Dock::leaf(PaneKind::Preview),
+    }
+}
+
 /// A dock as the settings file keeps it between runs: the same tree, with
 /// each view by name, so a view renamed or added later fails one layout
 /// and never the whole file.

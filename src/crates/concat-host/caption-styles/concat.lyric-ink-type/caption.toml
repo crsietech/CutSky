@@ -1,0 +1,43 @@
+format = 1
+[caption]
+id = "concat.lyric-ink-type"
+name_key = "captionStyle.lyricInkType"
+[caption.names]
+en = "Ink Type"
+[caption.samples]
+en = "a new\nday begins"
+fr = "Un jour\nse lève"
+ja = "新しい\n夜明け"
+ur = "نئی صبح\nہوئی"
+zh-Hans = "新的一天\n开始了"
+
+[layout]
+chars_per_line = 16
+lines = 2
+words_per_line = 2
+max_seconds = 4.04
+
+[look]
+font_family = "Arial"
+font_weight = 400
+case = "lower"
+size = 0.95
+color = "#101016"
+line_height = 1.28
+shadow = false
+plate = "#e4e4e4ea"
+plate_radius = 0.15
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#000000"
+scale = 1.04
+[words.said]
+color = "#101016"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "rise"
+seconds = 0.26

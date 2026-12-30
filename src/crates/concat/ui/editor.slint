@@ -61,6 +61,8 @@ export global Editor {
     /// A seat closed itself. The seat beside it takes the room, which is the
     /// split they were two halves of ceasing to exist.
     callback dock-remove(seat: int);
+    /// Restores the default wide and compact dock arrangements.
+    callback dock-reset();
     /// A panel was dragged from one seat and dropped on another. The middle
     /// trades the two; an edge splits the seat it landed on.
     callback dock-dropped(from: int, onto: int, side: DockSide);
@@ -171,6 +173,8 @@ export global Editor {
     /// A shape's colour; see ShapePanel.set-colour.
     callback clip-shape-colour(which: int, value: color);
     callback clip-commit();
+    /// Resets one inspector section of the selected clip(s) back to defaults.
+    callback clip-reset(section: string);
     /// The families a title can be set in: the bundled face, the user's
     /// own fonts, then the machine's. See `Studio::font_families`.
     in-out property <[string]> font-families;
@@ -225,6 +229,7 @@ export global Editor {
     /// The Adjust tab: the colour package's knobs for the selected clip.
     in-out property <[AppliedParamData]> adjust-params;
     callback adjust-set(key: string, value: float);
+    callback adjust-reset();
     /// The Adjust tab's wheels and curves, and the picture chain's, a
     /// group a link: see `grading.slint`. A wheel's puck and master are set
     /// as knobs, `<key>.x`, `<key>.y` and `<key>.m`; a curve's points by
@@ -247,6 +252,7 @@ export global Editor {
     in-out property <[ChainChoiceData]> visual-choices;
     callback curve-point(entry: int, key: string, point: int, x: float, y: float);
     callback curve-remove(entry: int, key: string, point: int);
+    callback curve-reset(entry: int, key: string);
 
     /// Something was just applied from the library: the inspector should
     /// show it. The token changes with every application; the tab and
@@ -262,6 +268,7 @@ export global Editor {
     callback chain-toggle(audio: bool, index: int);
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
+    callback chain-reset(audio: bool, index: int);
     callback chain-set-param(audio: bool, index: int, key: string, value: float);
     /// One treatment on or off for every clip of a batch of sounds (#1022).
     callback treatment-batch(id: string, on: bool);
@@ -287,6 +294,9 @@ export global Editor {
     /// The engine's composited frame at the playhead, or an empty image
     /// while one is on its way. Set from Rust; see `Studio::request_preview`.
     in-out property <image> preview-frame;
+    /// Live pure-Rust color scopes strip (RGB Parade | Waveform + Histogram | Vectorscope).
+    in-out property <bool> scopes-shown;
+    in-out property <image> scopes-image;
     /// The timeline's canvas lets something show through (#456): the
     /// monitor draws a checker under the frame, so what is clear reads as
     /// clear rather than as the stage's black.
@@ -357,6 +367,20 @@ export global Editor {
     callback clip-enhance-strength(strength: float);
     callback clip-enhance-preview();
     callback clip-enhance-run();
+    /// CapCut-style Face & Eye Tracking / Beauty quick actions from the visible Video Inspector.
+    callback clip-face-action(action: string, strength: float);
+    /// Applies all CapCut-style Skin sliders (`0..100` each) + Eye contact in one pass.
+    callback clip-apply-retouch(
+        clear: float,
+        smooth: float,
+        whitening: float,
+        blemishes: float,
+        even: float,
+        plump: float,
+        smile-lines: float,
+        dark-circles: float,
+        eye-contact: bool,
+    );
     /// The transition riding into the selected clip; see VideoPanel.
     callback transition-remove();
     callback transition-duration-set(seconds: float);
@@ -384,6 +408,10 @@ export global Editor {
     in-out property <bool> linkage: true;
     /// Hand tool: wheel and drag pan time instead of scrolling the stack.
     in-out property <bool> pan-mode: false;
+    in-out property <bool> apply-all-sections: false;
+    callback set-apply-all-sections(on: bool);
+    in-out property <bool> free-clip-position: false;
+    callback set-free-clip-position(on: bool);
     /// Trim follow: the playhead rides a clip edge while it is dragged. A
     /// remembered preference, which Rust owns.
     in-out property <bool> trim-follow;

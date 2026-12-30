@@ -1,0 +1,14 @@
+id = "concat.telugu-cinema"
+name = "Telugu Cinema"
+language = "Telugu"
+order = 55
+
+[style]
+content = "సినిమా శీర్షిక"
+fontFamily = "Noto Sans Telugu"
+fontWeight = 400
+fontSize = 0.095
+color = "#ffe600"
+strokeWidth = 0.011
+strokeColor = "#1a0e00"
+shadow = true

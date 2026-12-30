@@ -18,7 +18,7 @@ use super::*;
 pub(super) struct Merging {
     cancel: Arc<AtomicBool>,
     /// Frames drawn over frames to draw, as last told.
-    progress: f32,
+    pub(super) progress: f32,
 }
 
 /// What a merge's worker hands back: the file read back for the bin, or
@@ -194,6 +194,14 @@ impl Studio {
             Ok(media) => Some(self.adopt_merged(plan, media)),
             Err(Halt::Failed(error)) => Some(Err(error)),
         };
+        self.activity.record(
+            "Merge clips",
+            match &outcome {
+                Some(Ok(_)) => 1,
+                Some(Err(_)) => 2,
+                None => 3,
+            },
+        );
         match outcome {
             None => {
                 log::info!("merge: cancelled; the clips are as they were");

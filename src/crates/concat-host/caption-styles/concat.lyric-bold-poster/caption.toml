@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-bold-poster"
+name_key = "captionStyle.lyricBoldPoster"
+[caption.names]
+en = "Bold Poster"
+[caption.samples]
+en = "City\nafter\ndark"
+fr = "La ville\nla nuit"
+ja = "夜の\n街"
+ur = "رات کا\nشہر"
+zh-Hans = "夜晚的\n城市"
+
+[layout]
+chars_per_line = 14
+lines = 3
+words_per_line = 1
+max_seconds = 3.38
+
+[look]
+font_family = "Impact"
+font_weight = 900
+case = "upper"
+size = 1.32
+color = "#ff393c"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ff7360"
+scale = 1.1
+[words.said]
+color = "#ff393c"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "pop"
+seconds = 0.16

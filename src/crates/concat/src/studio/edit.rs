@@ -102,7 +102,7 @@ impl Studio {
             Some(Confirm::RemoveTrack { lane }) => {
                 self.apply(Command::RemoveTrack { lane });
             }
-            Some(Confirm::ReplaceExport { .. }) => {
+            Some(Confirm::ReplaceExport { .. } | Confirm::ReplaceExports { .. }) => {
                 self.handle(crate::panes::Msg::Export(
                     crate::panes::export::ExportMsg::Overwrite,
                 ));
@@ -171,6 +171,13 @@ impl Studio {
                     ..Default::default()
                 }
             }
+            Confirm::ReplaceExports { count, first } => crate::ui::ConfirmData {
+                open: true,
+                title: t("export.replaceFilesTitle").into(),
+                message: tf("export.replaceFilesMessage", &[count, first]).into(),
+                action: t("export.replace").into(),
+                ..Default::default()
+            },
             Confirm::QuitWithoutSaving { error } => crate::ui::ConfirmData {
                 open: true,
                 title: t("close.unsavedTitle").into(),
@@ -369,7 +376,7 @@ impl Studio {
         )
     }
 
-    pub fn snapped(&self, time: f32, threshold: f32, exclude: &str) -> f32 {
+    pub fn snapped(&self, time: f32, threshold: f32, exclude: &str, follow: bool) -> f32 {
         if !self.lanes.snap {
             return time;
         }
@@ -383,7 +390,8 @@ impl Studio {
             }
         };
         consider(0.0);
-        consider(self.playhead);
+        // A playhead riding the grip would snap to its own previous position.
+        if !follow { consider(self.playhead); }
         let exclude: Option<ItemId> = doc_view::parse(exclude);
         for (id, item) in doc_view::items(self.doc()) {
             if Some(id) == exclude {
@@ -454,6 +462,18 @@ impl Studio {
         self.apply_as(None, command, words)
     }
 
+    /// Like [`Studio::apply`], but reports whether the command succeeded even
+    /// when it modifies an existing item and creates no new id (e.g.
+    /// `ReplaceClipMedia`, `Batch` of keyframes, `UpdateClip`, `MoveClips`).
+    pub fn apply_ok(&mut self, command: Command) -> bool {
+        self.end_burst();
+        let words = command_words(&command);
+        Asked::log(format_args!("edit: {words}"));
+        self.flush_commit();
+        self.last_commit = None;
+        self.apply_as_result(None, command, words).is_ok()
+    }
+
     /// Whether an edit of `key` now is a move of the gesture the last
     /// commit belongs to: the same thing changed, while the pointer that
     /// drags it is down, or within a moment of the last move when no
@@ -507,13 +527,26 @@ impl Studio {
         command: Command,
         words: String,
     ) -> Option<AnyId> {
+        self.apply_as_result(gesture, command, words).ok().flatten()
+    }
+
+    fn apply_as_result(
+        &mut self,
+        gesture: Option<&str>,
+        command: Command,
+        words: String,
+    ) -> Result<Option<AnyId>, ()> {
         self.echo = None;
         let selection = self.selected_ids();
-        let session = self.session.as_mut()?;
+        let session = self.session.as_mut().ok_or(())?;
         session.set_selection(selection);
         let chosen = matches!(command, Command::SetTimelineVideo { .. });
         let before = colour_of_showing(&self.document);
-        match session.apply_within(gesture, &command) {
+        let result = match gesture {
+            Some(name @ ("paste" | "duplicate" | "compound")) => session.apply_grouped(name, &command),
+            _ => session.apply_within(gesture, &command),
+        };
+        match result {
             Ok(change) => {
                 self.refresh_document();
                 let after = colour_of_showing(&self.document);
@@ -524,12 +557,12 @@ impl Studio {
                 if !chosen {
                     self.tell_of_hdr(&before, &after);
                 }
-                change.applied.created
+                Ok(change.applied.created)
             }
             Err(error) => {
                 log::warn!("edit: {words} was asked for and refused: {error}; nothing changed");
                 self.notify(&error, true);
-                None
+                Err(())
             }
         }
     }

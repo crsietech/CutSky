@@ -13,6 +13,65 @@ import {
 } from "../primitives/panel.slint";
 import { Button, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
+
+/// Shared state for the Beauty Studio Reshape, Makeup, and Multi-Face sections
+/// (kept separate so existing Skin & Eye contact controls stay untouched).
+export struct TargetMark { x: float, y: float, erase: bool }
+export global BeautyStudio {
+    in-out property <image> first-frame;
+    in-out property <float> aspect: 1;
+    in-out property <string> source-key;
+    in-out property <[TargetMark]> marks;
+    callback mark(float,float,bool);
+    in-out property <image> mask-preview;
+    in-out property <bool> show-mask: false;
+    in-out property <int> mark-version: 0;
+    callback track(bool,float,int);
+    in-out property <bool> bypass: false;
+    /// 0 = All faces, 1 = Face 1, 2 = Face 2, 3 = Face 3.
+    in-out property <int> face-index: 0;
+    // Reshape (-100..100, neutral 0; slim/jawline/symmetry 0..100).
+    in-out property <float> slim: 0;
+    in-out property <float> face-width: 0;
+    in-out property <float> face-length: 0;
+    in-out property <float> jawline: 0;
+    in-out property <float> chin-length: 0;
+    in-out property <float> chin-width: 0;
+    in-out property <float> cheekbone: 0;
+    in-out property <float> cheek-fullness: 0;
+    in-out property <float> forehead: 0;
+    in-out property <float> nose-width: 0;
+    in-out property <float> nose-bridge: 0;
+    in-out property <float> nose-tip: 0;
+    in-out property <float> eye-size: 0;
+    in-out property <float> eye-spacing: 0;
+    in-out property <float> eyebrow-pos: 0;
+    in-out property <float> lip-fullness: 0;
+    in-out property <float> mouth-width: 0;
+    in-out property <float> symmetry: 0;
+    // Virtual Makeup (0..100 each).
+    in-out property <float> lipstick: 0;
+    in-out property <float> lip-gloss: 0;
+    in-out property <float> blush: 0;
+    in-out property <float> foundation: 0;
+    in-out property <float> contour: 0;
+    in-out property <float> highlighter: 0;
+    in-out property <float> eyeliner: 0;
+    in-out property <float> eyeshadow: 0;
+    in-out property <float> eyebrow: 0;
+    in-out property <float> eyelash: 0;
+    callback apply(
+        clear: float,
+        smooth: float,
+        whitening: float,
+        blemishes: float,
+        even: float,
+        plump: float,
+        smile-lines: float,
+        dark-circles: float,
+        eye-contact: bool,
+    );
+}
 import { MotionPicker, MotionTiles } from "motion-picker.slint";
 import { Select } from "../primitives/select.slint";
 import { SpeedGraph, SpeedRamp } from "speed-ramp.slint";
@@ -302,6 +361,7 @@ export component PresetStack inherits VerticalLayout {
     callback toggle(index: int);
     callback move-by(index: int, delta: int);
     callback remove(index: int);
+    callback reset(index: int);
     /// One knob moved. The value lands on the echo; `commit` makes it real.
     callback set-param(index: int, key: string, value: float);
     /// A colour knob picked, likewise.
@@ -313,6 +373,7 @@ export component PresetStack inherits VerticalLayout {
     /// A curve's point moved, or put down when `point` is -1, or taken off.
     callback curve-point(index: int, key: string, point: int, x: float, y: float);
     callback curve-remove(index: int, key: string, point: int);
+    callback curve-reset(index: int, key: string);
     callback commit();
 
     // The grid. Three columns at the inspector's width, which puts a tile at
@@ -460,6 +521,13 @@ export component PresetStack inherits VerticalLayout {
                                 }
 
                                 IconButton {
+                                    glyph: Glyph.reset;
+                                    label: I18n.t1("clipInspector.resetEffect", "\{item.name}");
+                                    idle: Theme.fg-dim;
+                                    clicked => { root.reset(index); }
+                                }
+
+                                IconButton {
                                     glyph: Glyph.trash;
                                     label: I18n.t1("clipInspector.remove", "\{item.name}");
                                     idle: Theme.fg-dim;
@@ -594,6 +662,10 @@ export component PresetStack inherits VerticalLayout {
                                 }
                                 remove(key, point) => {
                                     root.curve-remove(index, key, point);
+                                    root.commit();
+                                }
+                                reset(key) => {
+                                    root.curve-reset(index, key);
                                     root.commit();
                                 }
                             }
@@ -1327,6 +1399,7 @@ export component SpeedPanel inherits VerticalLayout {
 
     callback set(field: ClipField, value: float);
     callback commit();
+    callback reset();
 
     property <bool> speed-open: true;
     property <float> speed;
@@ -1361,6 +1434,10 @@ export component SpeedPanel inherits VerticalLayout {
             summary: root.curved
                 ? I18n.t("speedRamp.curve")
                 : InspectorFmt.format(ParamFormat.rate, root.speed);
+            ResetButton {
+                dirty: root.curved || Math.abs(root.speed - 1) > 0.001;
+                reset => { root.reset(); }
+            }
             HelpButton {
                 text: I18n.t("clipInspector.rateReTimesClip");
             }
@@ -1389,6 +1466,11 @@ export component SpeedPanel inherits VerticalLayout {
                         SpeedRamp.toggle-curve(index == 1);
                         root.commit();
                     }
+                }
+
+                if root.bare: ResetButton {
+                    dirty: root.curved || Math.abs(root.speed - 1) > 0.001;
+                    reset => { root.reset(); }
                 }
             }
 
@@ -1522,10 +1604,13 @@ export component VideoPanel inherits VerticalLayout {
     /// at the bottom of the tab: where a clip sits, how big and how fast
     /// are what a cut is set up with first. A still has no rate.
     in property <bool> with-speed;
+    in property <bool> free-clip-position: false;
+    callback set-free-clip-position(on: bool);
 
     callback set(field: ClipField, value: float);
     /// A control gesture finished: the accumulated change becomes one command.
     callback commit();
+    callback reset(section: string);
     callback chain-add(id: string);
     callback chain-remove(index: int);
     callback chain-set-param(index: int, key: string, value: float);
@@ -1542,6 +1627,23 @@ export component VideoPanel inherits VerticalLayout {
     /// What the automatic cutout keeps: 0 auto, 1 person, 2 object.
     callback cutout-subject(index: int);
     callback cutout-clear();
+    /// Visible Face & Eye Tracking + Beauty quick actions (`eye-follow`,
+    /// `face-follow`, `track-camera`, `track-point`, `reset-track`,
+    /// `face-beauty`, `face-smooth`, `face-whiten`, `face-eyes`,
+    /// `face-blur`, `face-spotlight`).
+    callback face-action(action: string, strength: float);
+    /// Applies all CapCut-style Skin sliders (`0..100`) + Eye contact in one pass.
+    callback apply-retouch(
+        clear: float,
+        smooth: float,
+        whitening: float,
+        blemishes: float,
+        even: float,
+        plump: float,
+        smile-lines: float,
+        dark-circles: float,
+        eye-contact: bool,
+    );
 
     /// A shape is a figure, not footage: there is no background to take
     /// away and nothing to crop off its edges, so those sections stay out
@@ -1575,6 +1677,12 @@ export component VideoPanel inherits VerticalLayout {
     /// Puts one removal on and the others off: 0 none, 1 auto, 2 custom,
     /// 3 chroma key. The key comes off the chain before anything else goes
     /// on, and the cutout is set or cleared to match.
+    function edit-object(tool: int) {
+        if root.removal == 1 { root.remove-by(2); }
+        root.cutout-tool(tool);
+        root.cutout-painting(true);
+    }
+
     function remove-by(index: int) {
         if (root.keyer-index >= 0) {
             root.chain-remove(root.keyer-index);
@@ -1609,6 +1717,44 @@ export component VideoPanel inherits VerticalLayout {
     property <float> mask-opacity;
     property <float> smoothness;
     property <float> max-zoom;
+    function reset-skin() {
+        root.skin-clear = 0;
+        root.skin-smooth = 0;
+        root.skin-whitening = 0;
+        root.skin-blemishes = 0;
+        root.skin-even = 0;
+        root.skin-plump = 0;
+        root.skin-smile-lines = 0;
+        root.skin-dark-circles = 0;
+        root.skin-on = false;
+        root.eye-contact-on = false;
+    }
+    function reset-reshape() {
+        BeautyStudio.slim = 0; BeautyStudio.face-width = 0; BeautyStudio.face-length = 0;
+        BeautyStudio.jawline = 0; BeautyStudio.chin-length = 0; BeautyStudio.chin-width = 0;
+        BeautyStudio.cheekbone = 0; BeautyStudio.cheek-fullness = 0; BeautyStudio.forehead = 0;
+        BeautyStudio.nose-width = 0; BeautyStudio.nose-bridge = 0; BeautyStudio.nose-tip = 0;
+        BeautyStudio.eye-size = 0; BeautyStudio.eye-spacing = 0; BeautyStudio.eyebrow-pos = 0;
+        BeautyStudio.lip-fullness = 0; BeautyStudio.mouth-width = 0; BeautyStudio.symmetry = 0;
+    }
+    function reset-makeup() {
+        BeautyStudio.lipstick = 0; BeautyStudio.lip-gloss = 0; BeautyStudio.blush = 0;
+        BeautyStudio.foundation = 0; BeautyStudio.contour = 0; BeautyStudio.highlighter = 0;
+        BeautyStudio.eyeliner = 0; BeautyStudio.eyeshadow = 0; BeautyStudio.eyebrow = 0;
+        BeautyStudio.eyelash = 0;
+    }
+    property <float> beauty-strength: 1.0;
+    // CapCut-style Skin retouch sliders (0..100 each) + Eye contact toggle.
+    property <bool> skin-on: false;
+    property <float> skin-clear: 0;
+    property <float> skin-smooth: 0;
+    property <float> skin-whitening: 0;
+    property <float> skin-blemishes: 0;
+    property <float> skin-even: 0;
+    property <float> skin-plump: 0;
+    property <float> skin-smile-lines: 0;
+    property <float> skin-dark-circles: 0;
+    property <bool> eye-contact-on: false;
     /// The current mask's shape, as the picker orders them: -1 for none.
     property <int> mask: root.selected.mask;
     property <[Glyph]> mask-glyphs: [
@@ -1679,6 +1825,9 @@ export component VideoPanel inherits VerticalLayout {
             title: I18n.t("clipInspector.transform");
             collapsible: true;
             summary: "\{Math.round(root.scale * 100)}% · \{Math.round(root.rotation)}°";
+            ResetButton {
+                reset => { root.reset("transform"); }
+            }
             HelpButton {
                 text: I18n.t("clipInspector.scalePositionFractionsOutput");
             }
@@ -1706,8 +1855,8 @@ export component VideoPanel inherits VerticalLayout {
                 keyable: true;
                 field: ClipField.offset-x;
                 value <=> root.offset-x;
-                minimum: -1;
-                maximum: 1;
+                minimum: root.free-clip-position ? -2.5 : -1;
+                maximum: root.free-clip-position ? 2.5 : 1;
                 step: 0.005;
                 default-value: 0;
                 fmt: ParamFormat.centred;
@@ -1721,14 +1870,20 @@ export component VideoPanel inherits VerticalLayout {
                 keyable: true;
                 field: ClipField.offset-y;
                 value <=> root.offset-y;
-                minimum: -1;
-                maximum: 1;
+                minimum: root.free-clip-position ? -2.5 : -1;
+                maximum: root.free-clip-position ? 2.5 : 1;
                 step: 0.005;
                 default-value: 0;
                 fmt: ParamFormat.centred;
                 unit: "%";
                 unit-scale: 100;
                 changed(v) => { root.set(ClipField.offset-y, v); root.commit(); }
+            }
+
+            SwitchRow {
+                label: "Free clip position";
+                checked: root.free-clip-position;
+                toggled(on) => { root.set-free-clip-position(on); }
             }
 
             Param {
@@ -1775,6 +1930,54 @@ export component VideoPanel inherits VerticalLayout {
                 changed(v) => { root.set(ClipField.stretch-y, v); root.commit(); }
             }
 
+            Param {
+                label: "Anchor X";
+                value: root.selected.anchor-x;
+                minimum: -0.5;
+                maximum: 0.5;
+                step: 0.05;
+                default-value: 0;
+                fmt: ParamFormat.centred;
+                unit: "%";
+                unit-scale: 100;
+                changed(v) => { root.set(ClipField.anchor-x, v); root.commit(); }
+            }
+
+            Param {
+                label: "Anchor Y";
+                value: root.selected.anchor-y;
+                minimum: -0.5;
+                maximum: 0.5;
+                step: 0.05;
+                default-value: 0;
+                fmt: ParamFormat.centred;
+                unit: "%";
+                unit-scale: 100;
+                changed(v) => { root.set(ClipField.anchor-y, v); root.commit(); }
+            }
+
+            Row {
+                label: "Anchor";
+                HorizontalLayout {
+                    spacing: 4px;
+                    Button { label: "TL"; clicked => { root.set(ClipField.anchor-x, -0.5); root.set(ClipField.anchor-y, -0.5); root.commit(); } }
+                    Button { label: "Center"; clicked => { root.set(ClipField.anchor-x, 0.0); root.set(ClipField.anchor-y, 0.0); root.commit(); } }
+                    Button { label: "Bottom"; clicked => { root.set(ClipField.anchor-x, 0.0); root.set(ClipField.anchor-y, 0.5); root.commit(); } }
+                }
+            }
+
+            SwitchRow {
+                label: "Lock position on stage";
+                checked: root.selected.locked;
+                toggled(on) => { root.set(ClipField.locked, on ? 1 : 0); root.commit(); }
+            }
+
+            SwitchRow {
+                label: "Hide layer";
+                checked: root.selected.hidden;
+                toggled(on) => { root.set(ClipField.hidden, on ? 1 : 0); root.commit(); }
+            }
+
             // The picture sized to the frame in one press: the whole of it
             // inside, or the frame covered - what a landscape shot in a
             // vertical cut needs one way or the other.
@@ -1799,6 +2002,7 @@ export component VideoPanel inherits VerticalLayout {
                 selected: root.selected;
                 set(field, value) => { root.set(field, value); }
                 commit => { root.commit(); }
+                reset => { root.reset("speed"); }
             }
         }
     }
@@ -1810,6 +2014,10 @@ export component VideoPanel inherits VerticalLayout {
         canvas := SectionHeader {
             title: I18n.t("phone.canvas");
             collapsible: true;
+            ResetButton {
+                dirty: Backdrop.clip.mode != 0;
+                reset => { Backdrop.set-mode(true, 0); }
+            }
             HelpButton {
                 text: I18n.t("clipInspector.canvasHelp");
             }
@@ -1830,6 +2038,9 @@ export component VideoPanel inherits VerticalLayout {
             collapsible: true;
             summary: "\{Math.round(root.alpha * 100)}% · "
                 + root.blends[Math.max(0, Math.min(root.selected.blend, root.blends.length - 1))];
+            ResetButton {
+                reset => { root.reset("blend"); }
+            }
         }
 
         if blend.open: SectionBody {
@@ -1871,74 +2082,538 @@ export component VideoPanel inherits VerticalLayout {
         }
     }
 
-    // The camera's shake taken out: the media's movement is measured once
-    // in the background, and the correction is worked out from it live, so
-    // the sliders answer at once. Footage only.
-    if root.selected.kind == ClipKind.video: Section {
-        stabilize := SectionHeader {
-            title: I18n.t("clipInspector.stabilize");
+    if root.selected.has-sticker || root.selected.kind == ClipKind.image: Section {
+        stk := SectionHeader {
+            title: "Sticker & Motion Tracking";
             collapsible: true;
-            switchable: true;
-            on: root.selected.stabilize;
-            switched(on) => {
-                root.set(ClipField.stabilize, on ? 1 : 0);
-                root.commit();
-            }
-            summary: !root.selected.stabilize ? I18n.t("common.off")
-                : root.selected.stabilize-progress >= 0
-                    ? I18n.t1("clipInspector.measuringShake", "\{Math.round(root.selected.stabilize-progress * 100)}")
-                : root.selected.stabilize-zoom > 0
-                    ? I18n.t1("clipInspector.zoomPercent", "\{Math.round(root.selected.stabilize-zoom * 100)}")
-                : "";
-            HelpButton {
-                text: I18n.t("clipInspector.stabilizeHelp");
+            open: root.selected.has-sticker;
+            ResetButton {
+                dirty: root.selected.has-sticker;
+                reset => { root.reset("sticker"); }
             }
         }
 
-        // Open shows the knobs whether it is on or off, as Remove
-        // background does: they can be set before it is turned on.
-        if stabilize.open: SectionBody {
-            Param {
-                label: I18n.t("clipInspector.smoothness");
-                value <=> root.smoothness;
-                minimum: 0;
-                maximum: 1;
-                step: 0.01;
-                default-value: 0.5;
-                fmt: ParamFormat.fraction;
-                unit: "%";
-                unit-scale: 100;
-                changed(v) => { root.set(ClipField.stabilize-smoothness, v); root.commit(); }
+        if stk.open: SectionBody {
+            property <int> stk-track-kind: root.selected.sticker-track-target;
+
+            Row {
+                label: "Track Subject";
+                Select {
+                    options: ["Face", "Eyes", "Head (Crown)", "Hands", "Body", "Object", "Moving Vehicle"];
+                    current <=> stk-track-kind;
+                }
             }
 
             Param {
-                label: I18n.t("clipInspector.maxZoom");
-                value <=> root.max-zoom;
-                minimum: 1;
-                maximum: 1.5;
-                step: 0.01;
-                default-value: 1.2;
+                label: "Track Smoothing";
+                value: root.selected.sticker-track-smooth;
+                minimum: 0;
+                maximum: 0.95;
+                step: 0.05;
+                default-value: 0.35;
                 fmt: ParamFormat.fraction;
                 unit: "%";
                 unit-scale: 100;
-                changed(v) => { root.set(ClipField.stabilize-max-zoom, v); root.commit(); }
+                changed(v) => { root.set(ClipField.sticker-track-smooth, v); root.commit(); }
+            }
+
+            Param {
+                label: "Offset X";
+                value: root.selected.sticker-track-offset-x;
+                minimum: -0.8;
+                maximum: 0.8;
+                step: 0.02;
+                default-value: 0;
+                fmt: ParamFormat.centred;
+                unit: "%";
+                unit-scale: 100;
+                changed(v) => { root.set(ClipField.sticker-track-offset-x, v); root.commit(); }
+            }
+
+            Param {
+                label: "Offset Y";
+                value: root.selected.sticker-track-offset-y;
+                minimum: -0.8;
+                maximum: 0.8;
+                step: 0.02;
+                default-value: 0;
+                fmt: ParamFormat.centred;
+                unit: "%";
+                unit-scale: 100;
+                changed(v) => { root.set(ClipField.sticker-track-offset-y, v); root.commit(); }
             }
 
             SwitchRow {
-                label: I18n.t("clipInspector.tripod");
-                checked: root.selected.stabilize-tripod;
-                toggled(on) => { root.set(ClipField.stabilize-tripod, on ? 1 : 0); root.commit(); }
+                label: "Track scale";
+                checked: root.selected.sticker-track-scale;
+                toggled(on) => { root.set(ClipField.sticker-track-scale, on ? 1 : 0); root.commit(); }
             }
 
-            if root.selected.stabilize && root.selected.stabilize-progress >= 0: StabilizeRow {
-                progress: root.selected.stabilize-progress;
+            Param {
+                label: "Loop Duration (0 = Auto)";
+                value: root.selected.sticker-loop-duration;
+                minimum: 0;
+                maximum: 15;
+                step: 0.1;
+                default-value: 0;
+                fmt: ParamFormat.seconds2;
+                unit: "s";
+                changed(v) => { root.set(ClipField.sticker-loop-duration, v); root.commit(); }
             }
-            if root.selected.stabilize && root.selected.stabilize-progress < 0 && root.selected.stabilize-zoom > 0: Note {
-                text: root.selected.stabilize-needed > root.selected.stabilize-zoom + 0.005
-                    ? I18n.t2("clipInspector.stabilizeEased",
-                        "\{Math.round(root.selected.stabilize-zoom * 100)}",
-                        "\{Math.round(root.selected.stabilize-needed * 100)}")
-                    : I18n.t1("clipInspector.stabilizeZoom", "\{Math.round(root.selected.stabilize-zoom * 100)}");
+
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: "Attach & Track";
+                    primary: true;
+                    clicked => {
+                        root.face-action("sticker-track-" + stk-track-kind, 1.0);
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: "Clear Tracking";
+                    clicked => { root.face-action("sticker-track-clear", 1.0); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: "Group Selected";
+                    clicked => { root.face-action("group", 1.0); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: "Ungroup";
+                    enabled: root.selected.sticker-grouped;
+                    clicked => { root.face-action("ungroup", 1.0); }
+                }
+            }
+        }
+    }
+
+    // The camera's shake taken out: the media's movement is measured once
+    // in the background, and the correction is worked out from it live, so
+    // the sliders answer at once. Footage only.
+    // Visible CapCut-style Skin Retouch + Eye contact + Tracking section.
+    if root.selected.kind == ClipKind.video: Section {
+        skin := SectionHeader {
+            title: I18n.t("clipInspector.skin");
+            collapsible: true;
+            open: true;
+            switchable: true;
+            on: root.skin-on;
+            switched(on) => { root.skin-on = on; }
+            IconButton {
+                glyph: Glyph.reset;
+                label: I18n.t("clipInspector.resetSkin");
+                idle: Theme.fg-dim;
+                clicked => { root.reset-skin(); }
+            }
+        }
+
+        if skin.open: SectionBody {
+            Button {
+                label: "Reset all beauty settings";
+                glyph: Glyph.reset;
+                ghost: true;
+                clicked => {
+                    root.reset-skin();
+                    root.reset-reshape();
+                    root.reset-makeup();
+                    root.beauty-strength = 1;
+                    BeautyStudio.face-index = 0;
+                    BeautyStudio.bypass = false;
+                }
+            }
+            // One-click Beauty Studio presets (matching SkinRetouch::from_preset).
+            HorizontalLayout {
+                spacing: 4px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetNatural");
+                    clicked => {
+                        root.skin-on = true;
+                        root.skin-clear = 15; root.skin-smooth = 28; root.skin-whitening = 12;
+                        root.skin-blemishes = 25; root.skin-even = 18; root.skin-plump = 12;
+                        root.skin-smile-lines = 15; root.skin-dark-circles = 25; root.eye-contact-on = false;
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetStudio");
+                    clicked => {
+                        root.skin-on = true;
+                        root.skin-clear = 30; root.skin-smooth = 48; root.skin-whitening = 28;
+                        root.skin-blemishes = 45; root.skin-even = 35; root.skin-plump = 22;
+                        root.skin-smile-lines = 30; root.skin-dark-circles = 45; root.eye-contact-on = true;
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetCinematic");
+                    clicked => {
+                        root.skin-on = true;
+                        root.skin-clear = 35; root.skin-smooth = 32; root.skin-whitening = 10;
+                        root.skin-blemishes = 30; root.skin-even = 28; root.skin-plump = 18;
+                        root.skin-smile-lines = 20; root.skin-dark-circles = 30; root.eye-contact-on = false;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetSoftGlow");
+                    clicked => {
+                        root.skin-on = true;
+                        root.skin-clear = 20; root.skin-smooth = 62; root.skin-whitening = 42;
+                        root.skin-blemishes = 50; root.skin-even = 40; root.skin-plump = 45;
+                        root.skin-smile-lines = 40; root.skin-dark-circles = 55; root.eye-contact-on = true;
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetPro");
+                    clicked => {
+                        root.skin-on = true;
+                        root.skin-clear = 28; root.skin-smooth = 38; root.skin-whitening = 22;
+                        root.skin-blemishes = 40; root.skin-even = 32; root.skin-plump = 15;
+                        root.skin-smile-lines = 28; root.skin-dark-circles = 42; root.eye-contact-on = true;
+                    }
+                }
+            }
+
+            Param {
+                label: I18n.t("clipInspector.skinClear");
+                value <=> root.skin-clear;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinSmooth");
+                value <=> root.skin-smooth;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinWhitening");
+                value <=> root.skin-whitening;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinBlemishes");
+                value <=> root.skin-blemishes;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinEven");
+                value <=> root.skin-even;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinPlump");
+                value <=> root.skin-plump;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinSmileLines");
+                value <=> root.skin-smile-lines;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+            Param {
+                label: I18n.t("clipInspector.skinDarkCircles");
+                value <=> root.skin-dark-circles;
+                minimum: 0;
+                maximum: 100;
+                step: 1;
+                default-value: 0;
+                fmt: ParamFormat.steps;
+                changed(v) => { if v > 0 { root.skin-on = true; } }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                SwitchRow {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.eyeContactLabel");
+                    checked: root.eye-contact-on;
+                    toggled(on) => { root.eye-contact-on = on; }
+                }
+                HelpButton {
+                    text: I18n.t("clipInspector.eyeContactHelp");
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.applyRetouch");
+                    primary: true;
+                    clicked => {
+                        if !BeautyStudio.bypass && (
+                            BeautyStudio.face-index > 0
+                            || BeautyStudio.slim != 0 || BeautyStudio.face-width != 0 || BeautyStudio.face-length != 0
+                            || BeautyStudio.jawline != 0 || BeautyStudio.chin-length != 0 || BeautyStudio.chin-width != 0
+                            || BeautyStudio.cheekbone != 0 || BeautyStudio.cheek-fullness != 0 || BeautyStudio.forehead != 0
+                            || BeautyStudio.nose-width != 0 || BeautyStudio.nose-bridge != 0 || BeautyStudio.nose-tip != 0
+                            || BeautyStudio.eye-size != 0 || BeautyStudio.eye-spacing != 0 || BeautyStudio.eyebrow-pos != 0
+                            || BeautyStudio.lip-fullness != 0 || BeautyStudio.mouth-width != 0 || BeautyStudio.symmetry != 0
+                            || BeautyStudio.lipstick != 0 || BeautyStudio.lip-gloss != 0 || BeautyStudio.blush != 0
+                            || BeautyStudio.foundation != 0 || BeautyStudio.contour != 0 || BeautyStudio.highlighter != 0
+                            || BeautyStudio.eyeliner != 0 || BeautyStudio.eyeshadow != 0 || BeautyStudio.eyebrow != 0
+                            || BeautyStudio.eyelash != 0
+                        ) {
+                            BeautyStudio.apply(
+                                root.skin-on ? root.skin-clear : 0,
+                                root.skin-on ? root.skin-smooth : 0,
+                                root.skin-on ? root.skin-whitening : 0,
+                                root.skin-on ? root.skin-blemishes : 0,
+                                root.skin-on ? root.skin-even : 0,
+                                root.skin-on ? root.skin-plump : 0,
+                                root.skin-on ? root.skin-smile-lines : 0,
+                                root.skin-on ? root.skin-dark-circles : 0,
+                                root.eye-contact-on,
+                            );
+                        } else {
+                            root.apply-retouch(
+                                root.skin-on ? root.skin-clear : 0,
+                                root.skin-on ? root.skin-smooth : 0,
+                                root.skin-on ? root.skin-whitening : 0,
+                                root.skin-on ? root.skin-blemishes : 0,
+                                root.skin-on ? root.skin-even : 0,
+                                root.skin-on ? root.skin-plump : 0,
+                                root.skin-on ? root.skin-smile-lines : 0,
+                                root.skin-on ? root.skin-dark-circles : 0,
+                                root.eye-contact-on,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Advanced Face Reshape (18 controls) — additive collapsible section.
+    if root.selected.kind == ClipKind.video: Section {
+        reshape := SectionHeader {
+            title: I18n.t("beauty.reshape");
+            collapsible: true;
+            open: false;
+            IconButton {
+                glyph: Glyph.reset;
+                label: I18n.t("beauty.resetReshape");
+                clicked => { root.reset-reshape(); }
+            }
+        }
+        if reshape.open: SectionBody {
+            Param { label: I18n.t("beauty.slim"); value <=> BeautyStudio.slim; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.faceWidth"); value <=> BeautyStudio.face-width; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.faceLength"); value <=> BeautyStudio.face-length; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.jawline"); value <=> BeautyStudio.jawline; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.chinLength"); value <=> BeautyStudio.chin-length; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.chinWidth"); value <=> BeautyStudio.chin-width; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.cheekbone"); value <=> BeautyStudio.cheekbone; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.cheekFullness"); value <=> BeautyStudio.cheek-fullness; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.forehead"); value <=> BeautyStudio.forehead; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.noseWidth"); value <=> BeautyStudio.nose-width; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.noseBridge"); value <=> BeautyStudio.nose-bridge; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.noseTip"); value <=> BeautyStudio.nose-tip; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyeSize"); value <=> BeautyStudio.eye-size; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyeSpacing"); value <=> BeautyStudio.eye-spacing; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyebrowPos"); value <=> BeautyStudio.eyebrow-pos; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.lipFullness"); value <=> BeautyStudio.lip-fullness; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.mouthWidth"); value <=> BeautyStudio.mouth-width; minimum: -100; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.symmetry"); value <=> BeautyStudio.symmetry; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Button {
+                horizontal-stretch: 1;
+                label: I18n.t("beauty.applyAll");
+                primary: true;
+                enabled: !BeautyStudio.bypass;
+                clicked => {
+                    BeautyStudio.apply(
+                        root.skin-on ? root.skin-clear : 0,
+                        root.skin-on ? root.skin-smooth : 0,
+                        root.skin-on ? root.skin-whitening : 0,
+                        root.skin-on ? root.skin-blemishes : 0,
+                        root.skin-on ? root.skin-even : 0,
+                        root.skin-on ? root.skin-plump : 0,
+                        root.skin-on ? root.skin-smile-lines : 0,
+                        root.skin-on ? root.skin-dark-circles : 0,
+                        root.eye-contact-on,
+                    );
+                }
+            }
+        }
+    }
+
+    // Virtual Makeup Studio (4 presets + 10 controls) — additive collapsible section.
+    if root.selected.kind == ClipKind.video: Section {
+        makeup := SectionHeader {
+            title: I18n.t("beauty.makeup");
+            collapsible: true;
+            open: false;
+            IconButton {
+                glyph: Glyph.reset;
+                label: I18n.t("beauty.resetMakeup");
+                clicked => { root.reset-makeup(); }
+            }
+        }
+        if makeup.open: SectionBody {
+            HorizontalLayout {
+                spacing: 4px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetNatural");
+                    clicked => {
+                        BeautyStudio.lipstick = 22; BeautyStudio.lip-gloss = 20; BeautyStudio.blush = 18;
+                        BeautyStudio.foundation = 15; BeautyStudio.contour = 0; BeautyStudio.highlighter = 0;
+                        BeautyStudio.eyeliner = 0; BeautyStudio.eyeshadow = 0; BeautyStudio.eyebrow = 20;
+                        BeautyStudio.eyelash = 15;
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetPro");
+                    clicked => {
+                        BeautyStudio.lipstick = 35; BeautyStudio.lip-gloss = 22; BeautyStudio.blush = 24;
+                        BeautyStudio.foundation = 32; BeautyStudio.contour = 26; BeautyStudio.highlighter = 22;
+                        BeautyStudio.eyeliner = 30; BeautyStudio.eyeshadow = 18; BeautyStudio.eyebrow = 35;
+                        BeautyStudio.eyelash = 32;
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("beauty.softGlam");
+                    clicked => {
+                        BeautyStudio.lipstick = 52; BeautyStudio.lip-gloss = 48; BeautyStudio.blush = 38;
+                        BeautyStudio.foundation = 36; BeautyStudio.contour = 34; BeautyStudio.highlighter = 45;
+                        BeautyStudio.eyeliner = 45; BeautyStudio.eyeshadow = 42; BeautyStudio.eyebrow = 42;
+                        BeautyStudio.eyelash = 45;
+                    }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.presetCinematic");
+                    clicked => {
+                        BeautyStudio.lipstick = 28; BeautyStudio.lip-gloss = 10; BeautyStudio.blush = 16;
+                        BeautyStudio.foundation = 20; BeautyStudio.contour = 42; BeautyStudio.highlighter = 28;
+                        BeautyStudio.eyeliner = 36; BeautyStudio.eyeshadow = 26; BeautyStudio.eyebrow = 38;
+                        BeautyStudio.eyelash = 30;
+                    }
+                }
+            }
+            Param { label: I18n.t("beauty.lipstick"); value <=> BeautyStudio.lipstick; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.lipGloss"); value <=> BeautyStudio.lip-gloss; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.blush"); value <=> BeautyStudio.blush; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.foundation"); value <=> BeautyStudio.foundation; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.contour"); value <=> BeautyStudio.contour; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.highlighter"); value <=> BeautyStudio.highlighter; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyeliner"); value <=> BeautyStudio.eyeliner; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyeshadow"); value <=> BeautyStudio.eyeshadow; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyebrow"); value <=> BeautyStudio.eyebrow; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Param { label: I18n.t("beauty.eyelash"); value <=> BeautyStudio.eyelash; minimum: 0; maximum: 100; step: 1; default-value: 0; fmt: ParamFormat.steps; }
+            Button {
+                horizontal-stretch: 1;
+                label: I18n.t("beauty.applyAll");
+                primary: true;
+                enabled: !BeautyStudio.bypass;
+                clicked => {
+                    BeautyStudio.apply(
+                        root.skin-on ? root.skin-clear : 0,
+                        root.skin-on ? root.skin-smooth : 0,
+                        root.skin-on ? root.skin-whitening : 0,
+                        root.skin-on ? root.skin-blemishes : 0,
+                        root.skin-on ? root.skin-even : 0,
+                        root.skin-on ? root.skin-plump : 0,
+                        root.skin-on ? root.skin-smile-lines : 0,
+                        root.skin-on ? root.skin-dark-circles : 0,
+                        root.eye-contact-on,
+                    );
+                }
+            }
+        }
+    }
+
+    // Multi-Face Selection + Bypass + Apply Beauty Studio.
+    if root.selected.kind == ClipKind.video: Section {
+        facesel := SectionHeader {
+            title: I18n.t("beauty.faceSelection");
+            collapsible: true;
+            open: false;
+        }
+        if facesel.open: SectionBody {
+            SegmentedControl {
+                options: [
+                    I18n.t("beauty.allFaces"),
+                    I18n.t("beauty.face1"),
+                    I18n.t("beauty.face2"),
+                    I18n.t("beauty.face3"),
+                ];
+                current: BeautyStudio.face-index;
+                changed(index) => { BeautyStudio.face-index = index; }
+            }
+            SwitchRow {
+                label: I18n.t("beauty.bypass");
+                checked: BeautyStudio.bypass;
+                toggled(on) => { BeautyStudio.bypass = on; }
+            }
+            Button {
+                horizontal-stretch: 1;
+                label: I18n.t("beauty.applyAll");
+                primary: true;
+                enabled: !BeautyStudio.bypass;
+                clicked => {
+                    BeautyStudio.apply(
+                        root.skin-on ? root.skin-clear : 0,
+                        root.skin-on ? root.skin-smooth : 0,
+                        root.skin-on ? root.skin-whitening : 0,
+                        root.skin-on ? root.skin-blemishes : 0,
+                        root.skin-on ? root.skin-even : 0,
+                        root.skin-on ? root.skin-plump : 0,
+                        root.skin-on ? root.skin-smile-lines : 0,
+                        root.skin-on ? root.skin-dark-circles : 0,
+                        root.eye-contact-on,
+                    );
+                }
             }
         }
     }
@@ -1951,6 +2626,7 @@ export component VideoPanel inherits VerticalLayout {
     // own rows. One at a time: ticking a block unticks the others.
     if !root.figure: Section {
         cutout := SectionHeader {
+            open: true;
             title: I18n.t("clipInspector.removeBackground");
             collapsible: true;
             // On is whichever removal is set; going on picks the custom one
@@ -1963,6 +2639,10 @@ export component VideoPanel inherits VerticalLayout {
             summary: root.removal == 0 ? I18n.t("common.off")
                 : root.removal == 1 ? I18n.t("clipInspector.autoRemoval")
                 : root.removal == 2 ? I18n.t("clipInspector.customRemoval") : I18n.t("clipInspector.chromaKey");
+            ResetButton {
+                dirty: root.removal != 0;
+                reset => { root.reset("cutout"); }
+            }
             HelpButton {
                 text: I18n.t("clipInspector.autoRemovalKeepsWhat");
             }
@@ -1974,6 +2654,72 @@ export component VideoPanel inherits VerticalLayout {
                 title: I18n.t("clipInspector.autoRemoval");
                 on: root.removal == 1;
                 toggled(on) => { root.remove-by(on ? 1 : 0); }
+            }
+
+            if root.removal == 1 || root.removal == 2: VerticalLayout {
+                spacing: 5px;
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                Text {
+                    text: root.selected.cutout-progress >= 0
+                        ? (root.selected.cutout-fetching ? "Downloading model" : "Processing selection")
+                        : root.painting && root.removal == 2
+                        ? (root.brush-tool == 0 ? "Mark the object to keep, then apply the selection."
+                            : root.brush-tool == 2 ? "Mark the object to exclude, then apply the selection."
+                            : "Paint on the preview, then apply the selection.")
+                        : "Add or remove objects from the cutout.";
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    Button {
+                        label: "Add object";
+                        primary: root.removal == 2 && root.painting && root.brush-tool == 0;
+                        enabled: root.selected.cutout-progress < 0;
+                        clicked => { root.edit-object(0); }
+                    }
+                    Button {
+                        label: "Remove object";
+                        primary: root.removal == 2 && root.painting && root.brush-tool == 2;
+                        enabled: root.selected.cutout-progress < 0;
+                        clicked => { root.edit-object(2); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    Button {
+                        label: "Brush +";
+                        primary: root.removal == 2 && root.painting && root.brush-tool == 1;
+                        clicked => { root.edit-object(1); }
+                    }
+                    Button {
+                        label: "Eraser -";
+                        primary: root.removal == 2 && root.painting && root.brush-tool == 3;
+                        clicked => { root.edit-object(3); }
+                    }
+                }
+                Button {
+                    label: root.feather <= 0 ? "Restore default feather" : "Set feather to zero";
+                    primary: root.feather <= 0;
+                    clicked => {
+                        root.feather = root.feather <= 0 ? 0.002 : 0;
+                        root.set(ClipField.cutout-feather, root.feather);
+                        root.commit();
+                    }
+                }
+                if root.removal == 2 && root.painting: Button {
+                    label: "Apply selection";
+                    primary: true;
+                    clicked => { root.cutout-painting(false); }
+                }
+                Text {
+                    text: "Object tools use the smart brush model. Brush and Eraser work offline. Edges are cleaned automatically. Feather fades inward.";
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
             }
 
             if root.removal == 1: Row {
@@ -1990,7 +2736,7 @@ export component VideoPanel inherits VerticalLayout {
                 minimum: 0;
                 maximum: 0.1;
                 step: 0.002;
-                default-value: 0.01;
+                default-value: 0.002;
                 fmt: ParamFormat.fraction;
                 unit: "%";
                 unit-scale: 100;
@@ -2015,53 +2761,6 @@ export component VideoPanel inherits VerticalLayout {
                     reset => { root.cutout-clear(); }
                 }
             }
-        // The brushes, in the order everyone expects: the two that follow the mask,
-        // then the two that do as they are told. Picking one starts the
-        // painting; Apply ends it.
-        if root.removal == 2: HorizontalLayout {
-                padding-left: Theme.pad;
-                padding-right: Theme.pad;
-                spacing: 6px;
-                ToolButton {
-                    glyph: Glyph.brush;
-                    smart: true;
-                    label: I18n.t("clipInspector.smartBrush");
-                    checked: root.painting && root.brush-tool == 0;
-                    clicked => { root.cutout-tool(0); root.cutout-painting(true); }
-                }
-
-                ToolButton {
-                    glyph: Glyph.eraser;
-                    smart: true;
-                    label: I18n.t("clipInspector.smartEraser");
-                    checked: root.painting && root.brush-tool == 2;
-                    clicked => { root.cutout-tool(2); root.cutout-painting(true); }
-                }
-
-                Rectangle {
-                    width: 1px;
-                    height: 18px;
-                    background: Theme.line;
-                }
-
-                ToolButton {
-                    glyph: Glyph.brush;
-                    label: I18n.t("clipInspector.brush");
-                    checked: root.painting && root.brush-tool == 1;
-                    clicked => { root.cutout-tool(1); root.cutout-painting(true); }
-                }
-
-                ToolButton {
-                    glyph: Glyph.eraser;
-                    label: I18n.t("clipInspector.eraser");
-                    checked: root.painting && root.brush-tool == 3;
-                    clicked => { root.cutout-tool(3); root.cutout-painting(true); }
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-            }
             if root.removal == 2: Param {
                 label: I18n.t("common.size");
                 value: root.brush-size;
@@ -2080,7 +2779,7 @@ export component VideoPanel inherits VerticalLayout {
                 minimum: 0;
                 maximum: 0.1;
                 step: 0.002;
-                default-value: 0.01;
+                default-value: 0.002;
                 fmt: ParamFormat.fraction;
                 unit: "%";
                 unit-scale: 100;
@@ -2180,6 +2879,263 @@ export component VideoPanel inherits VerticalLayout {
         }
     }
 
+    if root.selected.kind == ClipKind.video: Section {
+        subjects := SectionHeader {
+            title: "Object tracking";
+            collapsible: true;
+        }
+        if subjects.open: SectionBody {
+            Button {
+                label: "Select objects in visible crop";
+                clicked => {root.face-action("object-preview",1);}
+            }
+            if BeautyStudio.source-key != "": VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: "Blue keeps an object. Red cuts a transparent hole. Click inside each object, then check the selection. Click a marker again to remove it.";
+                    wrap: word-wrap;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                }
+                point-mode := SegmentedControl {
+                    options: ["Keep (+)", "Remove (−)"];
+                    current: 0;
+                    changed(index) => { self.current = index; }
+                }
+                Rectangle {
+                    height: min(300px, self.width / BeautyStudio.aspect);
+                    background: #151619;
+                    object-canvas := Rectangle {
+                        width: min(parent.width,parent.height * BeautyStudio.aspect);
+                        height: self.width / BeautyStudio.aspect;
+                        x: (parent.width - self.width)/2;
+                        clip: true;
+                        Image { source: BeautyStudio.show-mask ? BeautyStudio.mask-preview : BeautyStudio.first-frame; image-fit: fill; }
+                        for mark[i] in BeautyStudio.marks: Rectangle {
+                            width: 18px; height: 18px; border-radius: 9px;
+                            x: mark.x * object-canvas.width - 9px;
+                            y: mark.y * object-canvas.height - 9px;
+                            background: mark.erase ? #d92d43 : #1461e5; border-color: white; border-width: 1px;
+                            Text {text: "\{i + 1}"; color: white; font-size: 11px; horizontal-alignment: center; vertical-alignment: center;}
+                        }
+                        TouchArea { clicked => {BeautyStudio.mark(self.mouse-x/self.width,self.mouse-y/self.height, point-mode.current == 1);} }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Button {label: "Undo point"; enabled: BeautyStudio.marks.length > 0; clicked => {BeautyStudio.mark(-1,0,false);} }
+                    Button {
+                        label: "Reset all";
+                        clicked => {
+                            BeautyStudio.mark(-2,0,false);
+                            point-mode.current = 0;
+                            mode-picker.current = 0;
+                            tolerance.value = 36;
+                        }
+                    }
+                }
+                mode-picker := SegmentedControl {
+                    options: ["Smart", "Color", "AI object"];
+                    current: 0;
+                    changed(index) => {
+                        self.current = index;
+                        BeautyStudio.show-mask = false;
+                        BeautyStudio.mark-version += 1;
+                    }
+                }
+                if mode-picker.current == 0: Button {
+                    label: BeautyStudio.show-mask ? "Show original" : "Check selection";
+                    enabled: BeautyStudio.marks.length > 0;
+                    clicked => {
+                        if BeautyStudio.show-mask { BeautyStudio.show-mask = false; }
+                        else { BeautyStudio.track(true,0,3); }
+                    }
+                }
+                tolerance := Param { label: "Color tolerance"; value: 36; minimum: 5; maximum: 100; step: 1; default-value: 36; fmt: ParamFormat.steps; }
+                Button {
+                    label: "Auto remove flat background";
+                    clicked => { BeautyStudio.track(true,tolerance.value,4); }
+                }
+                Button {
+                    label: "Track & spotlight";
+                    enabled: BeautyStudio.marks.length > 0;
+                    clicked => {BeautyStudio.track(false,tolerance.value,mode-picker.current);}
+                }
+                Button {
+                    label: "Remove background / marked areas";
+                    primary: true;
+                    enabled: BeautyStudio.marks.length > 0;
+                    clicked => {BeautyStudio.track(true,tolerance.value,mode-picker.current);}
+                }
+            }
+        }
+    }
+
+    // Visible Camera & Eye Tracking + Quick Face Effects section.
+    if root.selected.kind == ClipKind.video: Section {
+        face-eye := SectionHeader {
+            title: I18n.t("clipInspector.faceAndEye");
+            collapsible: true;
+            open: true;
+            ResetButton {
+                reset => {
+                    root.beauty-strength = 1;
+                    root.face-action("reset-track", 1.0);
+                }
+            }
+            HelpButton {
+                text: I18n.t("clipInspector.faceAndEyeHelp");
+            }
+        }
+
+        if face-eye.open: SectionBody {
+            Button { label: "Auto adjust brightness"; clicked => {root.face-action("auto-light",1);} }
+            Param {label: "Filter intensity"; value <=> root.beauty-strength; minimum: 0.1; maximum: 1.5; step: 0.05; default-value: 1; fmt: ParamFormat.fraction; unit: "%"; unit-scale: 100;}
+            HorizontalLayout {
+                spacing: 6px;
+                Button {label: "Beauty"; clicked => {root.face-action("face-beauty",root.beauty-strength);} }
+                Button {label: "Smooth"; clicked => {root.face-action("face-smooth",root.beauty-strength);} }
+                Button {label: "Whiten"; clicked => {root.face-action("face-whiten",root.beauty-strength);} }
+            }
+            Button {
+                label: I18n.t("clipInspector.correctGaze");
+                primary: true;
+                clicked => { root.face-action("eye-contact", root.beauty-strength); }
+            }
+            Text {
+                text: I18n.t("clipInspector.cameraHint");
+                font-size: Theme.fs-sm;
+                color: Theme.fg-muted;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.followEyesCamera");
+                    clicked => { root.face-action("eye-follow", root.beauty-strength); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.faceFollow");
+                    clicked => { root.face-action("face-follow", root.beauty-strength); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.trackCamera");
+                    clicked => { root.face-action("track-camera", root.beauty-strength); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.trackPoint");
+                    clicked => { root.face-action("track-point", root.beauty-strength); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.resetTracking");
+                    clicked => { root.face-action("reset-track", 1.0); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.eyeBrighten");
+                    clicked => { root.face-action("face-eyes", root.beauty-strength); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.faceBlur");
+                    clicked => { root.face-action("face-blur", root.beauty-strength); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.faceSpotlight");
+                    clicked => { root.face-action("face-spotlight", root.beauty-strength); }
+                }
+            }
+        }
+    }
+
+    if root.selected.kind == ClipKind.video: Section {
+        stabilize := SectionHeader {
+            title: I18n.t("clipInspector.stabilize");
+            collapsible: true;
+            switchable: true;
+            on: root.selected.stabilize;
+            switched(on) => {
+                root.set(ClipField.stabilize, on ? 1 : 0);
+                root.commit();
+            }
+            summary: !root.selected.stabilize ? I18n.t("common.off")
+                : root.selected.stabilize-progress >= 0
+                    ? I18n.t1("clipInspector.measuringShake", "\{Math.round(root.selected.stabilize-progress * 100)}")
+                : root.selected.stabilize-zoom > 0
+                    ? I18n.t1("clipInspector.zoomPercent", "\{Math.round(root.selected.stabilize-zoom * 100)}")
+                : "";
+            ResetButton {
+                dirty: root.selected.stabilize;
+                reset => { root.reset("stabilize"); }
+            }
+            HelpButton {
+                text: I18n.t("clipInspector.stabilizeHelp");
+            }
+        }
+
+        // Open shows the knobs whether it is on or off, as Remove
+        // background does: they can be set before it is turned on.
+        if stabilize.open: SectionBody {
+            Param {
+                label: I18n.t("clipInspector.smoothness");
+                value <=> root.smoothness;
+                minimum: 0;
+                maximum: 1;
+                step: 0.01;
+                default-value: 0.5;
+                fmt: ParamFormat.fraction;
+                unit: "%";
+                unit-scale: 100;
+                changed(v) => { root.set(ClipField.stabilize-smoothness, v); root.commit(); }
+            }
+
+            Param {
+                label: I18n.t("clipInspector.maxZoom");
+                value <=> root.max-zoom;
+                minimum: 1;
+                maximum: 1.5;
+                step: 0.01;
+                default-value: 1.2;
+                fmt: ParamFormat.fraction;
+                unit: "%";
+                unit-scale: 100;
+                changed(v) => { root.set(ClipField.stabilize-max-zoom, v); root.commit(); }
+            }
+
+            SwitchRow {
+                label: I18n.t("clipInspector.tripod");
+                checked: root.selected.stabilize-tripod;
+                toggled(on) => { root.set(ClipField.stabilize-tripod, on ? 1 : 0); root.commit(); }
+            }
+
+            if root.selected.stabilize && root.selected.stabilize-progress >= 0: StabilizeRow {
+                progress: root.selected.stabilize-progress;
+            }
+            if root.selected.stabilize && root.selected.stabilize-progress < 0 && root.selected.stabilize-zoom > 0: Note {
+                text: root.selected.stabilize-needed > root.selected.stabilize-zoom + 0.005
+                    ? I18n.t2("clipInspector.stabilizeEased",
+                        "\{Math.round(root.selected.stabilize-zoom * 100)}",
+                        "\{Math.round(root.selected.stabilize-needed * 100)}")
+                    : I18n.t1("clipInspector.stabilizeZoom", "\{Math.round(root.selected.stabilize-zoom * 100)}");
+            }
+        }
+    }
+
     // The masks: shapes that keep part of the picture, or take part of it
     // away, top first. The row of shapes adds one; the list picks the one
     // the numbers below and the monitor's grips work on, its order and its
@@ -2195,6 +3151,9 @@ export component VideoPanel inherits VerticalLayout {
                 : root.mask < 0 ? I18n.t("mask.title")
                 : root.mask-names[Math.min(root.mask, root.mask-names.length - 1)]
                     + (root.selected.mask-invert ? " · " + I18n.t("mask.invert") : "");
+            if root.mask >= 0: ResetButton {
+                reset => { root.reset("mask"); }
+            }
         }
 
         if mask-header.open: SectionBody {
@@ -2458,6 +3417,10 @@ export component VideoPanel inherits VerticalLayout {
             summary: (root.crop-left == 0 && root.crop-top == 0
                 && root.crop-right == 0 && root.crop-bottom == 0) ? I18n.t("common.none")
                 : "\{Math.round(root.crop-left * 100)} · \{Math.round(root.crop-top * 100)} · \{Math.round(root.crop-right * 100)} · \{Math.round(root.crop-bottom * 100)}";
+            ResetButton {
+                dirty: root.crop-left > 0 || root.crop-top > 0 || root.crop-right > 0 || root.crop-bottom > 0;
+                reset => { root.reset("crop"); }
+            }
         }
 
         if crop.open: SectionBody {
@@ -2642,6 +3605,7 @@ export component EnhancePanel inherits VerticalLayout {
     /// The button: a run with the settings as they are, or, while this
     /// clip's run is going, its end.
     callback enhance-run();
+    callback reset();
 
     /// This clip's run is going: the button stops it rather than starts one.
     property <bool> running: root.selected.enhance-progress >= 0;
@@ -2672,6 +3636,10 @@ export component EnhancePanel inherits VerticalLayout {
             switchable: true;
             on: root.selected.enhance-on;
             switched(on) => { root.enhance-set(on); }
+            ResetButton {
+                dirty: root.selected.enhance-on || !root.selected.enhance-auto || Math.abs(root.strength - 0.75) > 0.005;
+                reset => { root.reset(); }
+            }
             HelpButton {
                 text: I18n.t("clipInspector.enhanceExplain");
             }
@@ -2996,9 +3964,12 @@ export component AudioPanel inherits VerticalLayout {
     /// The rate goes in Playback beside the fades: a sound clip's, whose
     /// rate has no other home. A picture's sound rides its picture's.
     in property <bool> with-speed;
+    in property <bool> free-clip-position: false;
+    callback set-free-clip-position(on: bool);
 
     callback set(field: ClipField, value: float);
     callback commit();
+    callback reset(section: string);
 
     /// A fade longer than half the clip would overlap the other one.
     property <float> fade-limit: Math.max(0.1, Math.min(10, root.selected.duration / 2));
@@ -3047,9 +4018,15 @@ export component AudioPanel inherits VerticalLayout {
     // The level, on a fader with its scale.
     Section {
         first: !root.choosing;
+        SectionHeader {
+            title: I18n.t("common.audio");
+            ResetButton {
+                reset => { root.reset("volume"); }
+            }
+        }
 
         SectionBody {
-            padding-top: 8px;
+            padding-top: 4px;
             GainFader {
                 label: I18n.t("clipInspector.volumeLevel");
                 field: ClipField.volume;
@@ -3068,8 +4045,15 @@ export component AudioPanel inherits VerticalLayout {
     // The fades, drawn where they happen: the clip's first and last
     // seconds of sound with the ramp over each, its corner dragged.
     if !root.selected.level-only: Section {
+        SectionHeader {
+            title: I18n.t("clipInspector.fades");
+            ResetButton {
+                dirty: root.fade-in > 0 || root.fade-out > 0;
+                reset => { root.reset("fades"); }
+            }
+        }
         SectionBody {
-            padding-top: 10px;
+            padding-top: 4px;
             FadeEnds {
                 head-wave: root.selected.wave-head;
                 tail-wave: root.selected.wave-tail;
@@ -3102,6 +4086,14 @@ export component AudioPanel inherits VerticalLayout {
                     font-size: Theme.fs;
                     font-weight: Theme.weight-title;
                     vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    ResetButton {
+                        dirty: root.selected.voice-mode != 0;
+                        reset => { root.reset("voice"); }
+                    }
                 }
 
                 VerticalLayout {
@@ -3163,6 +4155,12 @@ export component AudioPanel inherits VerticalLayout {
     // is a question about the rate. A sound clip's rate is set here; a
     // picture's sound rides its picture's, set under Video.
     if !root.selected.level-only: Section {
+        SectionHeader {
+            title: I18n.t("clipInspector.playback");
+            ResetButton {
+                reset => { root.reset("playback"); }
+            }
+        }
         SectionBody {
             SwitchRow {
                 label: I18n.t("clipInspector.changePitchWithSpeed");
@@ -3178,6 +4176,7 @@ export component AudioPanel inherits VerticalLayout {
                 selected: root.selected;
                 set(field, value) => { root.set(field, value); }
                 commit => { root.commit(); }
+                reset => { root.reset("speed"); }
             }
         }
     }
@@ -3189,6 +4188,7 @@ export component AudioPanel inherits VerticalLayout {
 /// package's defaults, which are the picture as shot. The rows come from the
 /// manifest, so a knob added there appears here without a line of UI.
 export component AdjustPanel inherits VerticalLayout {
+    callback auto-light();
     in property <[AppliedParamData]> params;
     in property <[WheelData]> wheels;
     in property <[CurveData]> curves;
@@ -3197,15 +4197,25 @@ export component AdjustPanel inherits VerticalLayout {
     /// A curve's point moved, or put down when `point` is -1, or taken off.
     callback curve-point(key: string, point: int, x: float, y: float);
     callback curve-remove(key: string, point: int);
+    callback curve-reset(key: string);
     callback commit();
+    callback reset();
 
     Section {
         first: true;
         SectionHeader {
             title: I18n.t("common.adjust");
+            ResetButton {
+                reset => { root.reset(); }
+            }
             HelpButton {
                 text: I18n.t("clipInspector.exposureStopsRestSigned");
             }
+        }
+
+        Button {
+            label: "Auto brightness";
+            clicked => { root.auto-light(); }
         }
 
         // The knobs first, the wheels and curves after, at the very
@@ -3214,6 +4224,17 @@ export component AdjustPanel inherits VerticalLayout {
         // PresetStack for why each knob's row re-seeds it; a subhead opens
         // each run of rows that share a group.
         SectionBody {
+            HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("clipInspector.resetAllColorAdjust");
+                    glyph: Glyph.reset;
+                    ghost: true;
+                    clicked => { root.reset(); }
+                }
+            }
             for p[i] in root.params: VerticalLayout {
                 spacing: Theme.gap;
 
@@ -3297,6 +4318,10 @@ export component AdjustPanel inherits VerticalLayout {
                         root.curve-remove(key, point);
                         root.commit();
                     }
+                    reset(key) => {
+                        root.curve-reset(key);
+                        root.commit();
+                    }
                 }
             }
 
@@ -3324,6 +4349,7 @@ export component AnimatePanel inherits VerticalLayout {
 
     callback set(field: ClipField, value: float);
     callback commit();
+    callback reset();
 
     /// The moves' names in concat_core::motion::Move::ALL's order.
     property <[string]> moves: [
@@ -3332,12 +4358,14 @@ export component AnimatePanel inherits VerticalLayout {
         I18n.t("motion.zoomOut"), I18n.t("motion.pop"), I18n.t("motion.drop"),
         I18n.t("motion.rise"), I18n.t("motion.spin"), I18n.t("motion.flip"),
         I18n.t("motion.swing"), I18n.t("motion.squash"),
+        "Elastic", "Glitch", "Blur Reveal", "Dissolve", "Pixelate", "Shrink",
     ];
     /// The loops' names in Cycle::ALL's order.
     property <[string]> loops: [
         I18n.t("motion.pulse"), I18n.t("motion.heartbeat"), I18n.t("motion.float"),
         I18n.t("motion.wiggle"), I18n.t("motion.sway"), I18n.t("motion.jitter"),
         I18n.t("motion.spinLoop"), I18n.t("motion.flicker"), I18n.t("motion.breathe"),
+        "Bounce", "Shake", "Swing", "Glow",
     ];
     /// An entrance or an exit longer than the clip would never finish.
     property <float> limit: Math.max(0.1, Math.min(10, root.selected.duration));
@@ -3442,6 +4470,111 @@ export component AnimatePanel inherits VerticalLayout {
         unit-scale: 100;
         changed(v) => { root.set(ClipField.motion-loop-amount, v); root.commit(); }
     }
+
+    if (root.page == 0 && root.selected.motion-in >= 0)
+        || (root.page == 1 && root.selected.motion-out >= 0)
+        || (root.page == 2 && root.selected.motion-loop >= 0): VerticalLayout {
+        spacing: 4px;
+
+        Param {
+            label: "Delay";
+            value: root.page == 0 ? root.selected.motion-in-delay
+                : root.page == 1 ? root.selected.motion-out-delay : root.selected.motion-loop-delay;
+            minimum: 0;
+            maximum: 3;
+            step: 0.05;
+            default-value: 0;
+            fmt: ParamFormat.seconds2;
+            changed(v) => {
+                root.set(root.page == 0 ? ClipField.motion-in-delay
+                    : root.page == 1 ? ClipField.motion-out-delay : ClipField.motion-loop-delay, v);
+                root.commit();
+            }
+        }
+
+        Param {
+            label: "Speed";
+            value: root.page == 0 ? root.selected.motion-in-speed
+                : root.page == 1 ? root.selected.motion-out-speed : root.selected.motion-loop-speed;
+            minimum: 0.25;
+            maximum: 4;
+            step: 0.05;
+            default-value: 1;
+            fmt: ParamFormat.fraction;
+            unit: "×";
+            unit-scale: 1;
+            changed(v) => {
+                root.set(root.page == 0 ? ClipField.motion-in-speed
+                    : root.page == 1 ? ClipField.motion-out-speed : ClipField.motion-loop-speed, v);
+                root.commit();
+            }
+        }
+
+        if root.page != 2: Param {
+            label: "Intensity";
+            value: root.page == 0 ? root.selected.motion-in-intensity : root.selected.motion-out-intensity;
+            minimum: 0;
+            maximum: 2.5;
+            step: 0.05;
+            default-value: 1;
+            fmt: ParamFormat.fraction;
+            unit: "%";
+            unit-scale: 100;
+            changed(v) => {
+                root.set(root.page == 0 ? ClipField.motion-in-intensity : ClipField.motion-out-intensity, v);
+                root.commit();
+            }
+        }
+
+        Param {
+            label: root.page == 2 ? "Direction (+ / -)" : "Direction (°)";
+            value: root.page == 0 ? root.selected.motion-in-direction
+                : root.page == 1 ? root.selected.motion-out-direction : root.selected.motion-loop-direction;
+            minimum: root.page == 2 ? -1 : -180;
+            maximum: root.page == 2 ? 1 : 180;
+            step: root.page == 2 ? 2 : 5;
+            default-value: root.page == 2 ? 1 : 0;
+            fmt: ParamFormat.degrees;
+            changed(v) => {
+                root.set(root.page == 0 ? ClipField.motion-in-direction
+                    : root.page == 1 ? ClipField.motion-out-direction : ClipField.motion-loop-direction, v);
+                root.commit();
+            }
+        }
+
+        Row {
+            label: "Easing";
+            Select {
+                options: ["Linear", "Ease In", "Ease Out", "Ease In-Out", "Elastic", "Bounce"];
+                current: root.page == 0 ? root.selected.motion-in-easing
+                    : root.page == 1 ? root.selected.motion-out-easing : root.selected.motion-loop-easing;
+                changed(i) => {
+                    root.set(root.page == 0 ? ClipField.motion-in-easing
+                        : root.page == 1 ? ClipField.motion-out-easing : ClipField.motion-loop-easing, i);
+                    root.commit();
+                }
+            }
+        }
+
+        if root.page == 2: Param {
+            label: "Loop Count (0 = ∞)";
+            value: root.selected.motion-loop-count;
+            minimum: 0;
+            maximum: 20;
+            step: 1;
+            default-value: 0;
+            fmt: ParamFormat.steps;
+            changed(v) => { root.set(ClipField.motion-loop-count, v); root.commit(); }
+        }
+    }
+
+    Button {
+        label: I18n.t("clipInspector.resetAnimate");
+        glyph: Glyph.reset;
+        ghost: true;
+        enabled: root.selected.motion-in >= 0 || root.selected.motion-out >= 0 || root.selected.motion-loop >= 0;
+        clicked => { root.reset(); }
+    }
 }
 
 export component FilterPanel inherits VerticalLayout {
@@ -3452,6 +4585,7 @@ export component FilterPanel inherits VerticalLayout {
 
     callback set(field: ClipField, value: float);
     callback commit();
+    callback reset(section: string);
 
     /// A ramp longer than half the layer would overlap the other one.
     property <float> ramp-limit: Math.max(0.1, Math.min(10, root.selected.duration / 2));
@@ -3477,6 +4611,10 @@ export component FilterPanel inherits VerticalLayout {
             title: I18n.t("common.layer");
             collapsible: true;
             summary: InspectorFmt.format(ParamFormat.fraction, root.strength);
+            ResetButton {
+                dirty: Math.abs(root.strength - 1) > 0.005;
+                reset => { root.reset("layer"); }
+            }
             HelpButton {
                 text: root.help;
             }
@@ -3506,6 +4644,10 @@ export component FilterPanel inherits VerticalLayout {
             summary: (root.fade-in == 0 && root.fade-out == 0) ? I18n.t("common.none")
                 : InspectorFmt.format(ParamFormat.seconds2, root.fade-in)
                 + " / " + InspectorFmt.format(ParamFormat.seconds2, root.fade-out);
+            ResetButton {
+                dirty: root.fade-in > 0 || root.fade-out > 0;
+                reset => { root.reset("ramps"); }
+            }
         }
 
         if ramps.open: SectionBody {

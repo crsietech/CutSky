@@ -53,6 +53,10 @@ impl Ease {
     pub const OUT: Ease = Ease::new(0.0, 0.0, 0.58, 1.0);
     /// Slow at both ends. CSS `ease-in-out`.
     pub const IN_OUT: Ease = Ease::new(0.42, 0.0, 0.58, 1.0);
+    /// Overshooting spring-like snap.
+    pub const ELASTIC: Ease = Ease::new(0.22, 1.45, 0.36, 1.0);
+    /// Energetic pop/bounce arrival.
+    pub const BOUNCE: Ease = Ease::new(0.34, 1.32, 0.64, 1.0);
 
     /// The four control-point numbers, as given.
     pub const fn new(x1: f64, y1: f64, x2: f64, y2: f64) -> Ease {

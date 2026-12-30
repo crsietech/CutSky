@@ -69,11 +69,68 @@ pub const CLASSIC: &str = "concat.classic";
 const BUILTIN_SOURCES: &[&str] = &[
     include_str!("../caption-styles/concat.classic/caption.toml"),
     include_str!("../caption-styles/concat.highlight/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-bold-poster/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-retro-wide/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-swipe-glow/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-dark-wave/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-hip-hop-stack/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-scanline/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-text-popup/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-lyric-scroll/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-poem/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-vhs-blue/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-crt-pink/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-rockstar/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-gold-flip/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-dew-drops/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-rainstorm/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-wipe-away/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-paper-cut/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-midnight-player/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-bare-type/caption.toml"),
+    include_str!("../caption-styles/concat.lyric-ink-type/caption.toml"),
     include_str!("../caption-styles/concat.karaoke/caption.toml"),
     include_str!("../caption-styles/concat.pop/caption.toml"),
     include_str!("../caption-styles/concat.flash/caption.toml"),
     include_str!("../caption-styles/concat.box/caption.toml"),
     include_str!("../caption-styles/concat.subtle/caption.toml"),
+    // Lyrics
+    include_str!("../caption-styles/concat.lyrics-fade/caption.toml"),
+    include_str!("../caption-styles/concat.lyrics-glow/caption.toml"),
+    include_str!("../caption-styles/concat.lyrics-minimal/caption.toml"),
+    include_str!("../caption-styles/concat.lyrics-neon/caption.toml"),
+    // Trending / short-form
+    include_str!("../caption-styles/concat.creator-bounce/caption.toml"),
+    include_str!("../caption-styles/concat.viral-pill/caption.toml"),
+    include_str!("../caption-styles/concat.podcast-bold/caption.toml"),
+    include_str!("../caption-styles/concat.street-hype/caption.toml"),
+    // Unique / aesthetic
+    include_str!("../caption-styles/concat.cine-serif/caption.toml"),
+    include_str!("../caption-styles/concat.typewriter/caption.toml"),
+    include_str!("../caption-styles/concat.marker-note/caption.toml"),
+    include_str!("../caption-styles/concat.retro-pixel/caption.toml"),
+    // Pro AI Captions & Animated Lyrics Studio pack (40 total built-ins)
+    include_str!("../caption-styles/concat.viral-shorts/caption.toml"),
+    include_str!("../caption-styles/concat.hormozi-bold/caption.toml"),
+    include_str!("../caption-styles/concat.mrbeast-style/caption.toml"),
+    include_str!("../caption-styles/concat.gaming-neon/caption.toml"),
+    include_str!("../caption-styles/concat.karaoke-gradient/caption.toml"),
+    include_str!("../caption-styles/concat.cinematic-lyrics/caption.toml"),
+    include_str!("../caption-styles/concat.spotify-lyrics/caption.toml"),
+    include_str!("../caption-styles/concat.glitch/caption.toml"),
+    include_str!("../caption-styles/concat.rgb-split/caption.toml"),
+    include_str!("../caption-styles/concat.comic-book/caption.toml"),
+    include_str!("../caption-styles/concat.minimal-white/caption.toml"),
+    include_str!("../caption-styles/concat.instagram-reels/caption.toml"),
+    include_str!("../caption-styles/concat.tiktok-bold/caption.toml"),
+    include_str!("../caption-styles/concat.anime-style/caption.toml"),
+    include_str!("../caption-styles/concat.gradient-fill/caption.toml"),
+    include_str!("../caption-styles/concat.floating-words/caption.toml"),
+    include_str!("../caption-styles/concat.beat-sync/caption.toml"),
+    include_str!("../caption-styles/concat.emotional-zoom/caption.toml"),
+    include_str!("../caption-styles/concat.handwritten/caption.toml"),
+    include_str!("../caption-styles/concat.dynamic-typo/caption.toml"),
+    include_str!("../caption-styles/concat.rap-lyrics/caption.toml"),
 ];
 
 /// One caption style, ready to place captions in.
@@ -131,6 +188,453 @@ impl CaptionPackage {
     /// it has none in that language.
     pub fn name(&self, language: &str) -> &str {
         in_language(&self.names, language).map_or(self.id.as_str(), String::as_str)
+    }
+
+    /// The category used by the Captions picker filter tabs:
+    /// `"lyrics"`, `"trending"`, `"gaming"`, `"aesthetic"`, `"custom"`, or `"classic"`.
+    pub fn category(&self) -> &'static str {
+        if !self.builtin {
+            return "custom";
+        }
+        match self.id.as_str() {
+            id if id.starts_with("concat.lyric-") => "lyrics",
+            "concat.karaoke"
+            | "concat.karaoke-gradient"
+            | "concat.cinematic-lyrics"
+            | "concat.spotify-lyrics"
+            | "concat.lyrics-fade"
+            | "concat.lyrics-glow"
+            | "concat.lyrics-minimal"
+            | "concat.lyrics-neon"
+            | "concat.rap-lyrics"
+            | "concat.emotional-zoom" => "lyrics",
+            "concat.pop"
+            | "concat.flash"
+            | "concat.creator-bounce"
+            | "concat.viral-pill"
+            | "concat.viral-shorts"
+            | "concat.hormozi-bold"
+            | "concat.mrbeast-style"
+            | "concat.instagram-reels"
+            | "concat.tiktok-bold"
+            | "concat.podcast-bold"
+            | "concat.street-hype"
+            | "concat.beat-sync"
+            | "concat.dynamic-typo" => "trending",
+            "concat.gaming-neon"
+            | "concat.glitch"
+            | "concat.rgb-split"
+            | "concat.retro-pixel"
+            | "concat.anime-style"
+            | "concat.comic-book" => "gaming",
+            "concat.cine-serif"
+            | "concat.typewriter"
+            | "concat.marker-note"
+            | "concat.minimal-white"
+            | "concat.gradient-fill"
+            | "concat.floating-words"
+            | "concat.handwritten" => "aesthetic",
+            _ => "classic",
+        }
+    }
+
+    /// Exports this template as a portable JSON object suitable for sharing,
+    /// backup, or MCP template interchange.
+    pub fn to_json(&self) -> serde_json::Value {
+        let hex = |c: Color| format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a);
+        let word_json = |w: &WordLook| {
+            serde_json::json!({
+                "color": w.color.map(hex),
+                "plate": w.plate.map(hex),
+                "scale": w.scale,
+                "opacity": w.opacity,
+                "outline": w.stroke_color.map(hex),
+                "fontWeight": w.font_weight,
+            })
+        };
+        let motion_json = self
+            .look
+            .word_looks
+            .as_ref()
+            .and_then(|wl| wl.motion.as_ref())
+            .map(|m| {
+                serde_json::json!({
+                    "kind": m.kind.as_str(),
+                    "seconds": m.seconds,
+                    "intensity": m.intensity,
+                    "delay": m.delay,
+                    "easing": match m.easing {
+                        concat_doc::model::MotionEasing::Linear => "linear",
+                        concat_doc::model::MotionEasing::EaseIn => "ease-in",
+                        concat_doc::model::MotionEasing::EaseOut
+                        | concat_doc::model::MotionEasing::Unknown(_) => "ease-out",
+                        concat_doc::model::MotionEasing::Ease => "ease",
+                        concat_doc::model::MotionEasing::Spring => "spring",
+                    },
+                    "exitKind": m.exit_kind.as_ref().map(|k| k.as_str()),
+                    "exitSeconds": m.exit_seconds,
+                })
+            });
+        let variety_json = self
+            .look
+            .word_looks
+            .as_ref()
+            .and_then(|wl| wl.variety.as_ref())
+            .map(|v| {
+                serde_json::json!({
+                    "spokenColors": v.colors.iter().copied().map(hex).collect::<Vec<_>>(),
+                    "order": match v.order {
+                        VarietyOrder::Shuffle => "shuffle",
+                        _ => "sequence",
+                    },
+                })
+            });
+        serde_json::json!({
+            "format": FORMAT,
+            "id": self.id,
+            "name": self.name("en"),
+            "category": self.category(),
+            "builtin": self.builtin,
+            "layout": {
+                "charsPerLine": self.layout.chars_per_line,
+                "lines": self.layout.lines,
+                "wordsPerLine": self.layout.words_per_line,
+                "maxSeconds": self.layout.max_seconds,
+            },
+            "look": {
+                "fontFamily": self.look.font_family,
+                "fontWeight": self.look.font_weight,
+                "size": self.size,
+                "color": hex(self.look.color),
+                "case": match self.look.case {
+                    TextCase::Upper => "upper",
+                    TextCase::Lower => "lower",
+                    TextCase::Sentence => "sentence",
+                    _ => "original",
+                },
+                "outline": (self.look.stroke_width > 0.0).then(|| hex(self.look.stroke_color)),
+                "outlineWidth": self.look.stroke_width,
+                "shadow": self.look.shadow,
+                "plate": self.look.plate.map(hex),
+                "plateRadius": self.look.plate_radius,
+                "lineHeight": self.look.line_height,
+            },
+            "words": self.look.word_looks.as_ref().map(|wl| serde_json::json!({
+                "upcoming": word_json(&wl.upcoming),
+                "spoken": word_json(&wl.spoken),
+                "said": word_json(&wl.said),
+                "keyword": word_json(&wl.keyword),
+                "otherLine": word_json(&wl.other_line),
+            })),
+            "motion": motion_json,
+            "variety": variety_json,
+        })
+    }
+
+    /// Serializes this package as a valid `caption.toml` file (user templates
+    /// must not use the reserved `concat.` author prefix).
+    pub fn to_toml(&self) -> String {
+        let hex = |c: Color| format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a);
+        let mut lines = vec![
+            format!("format = {FORMAT}"),
+            String::new(),
+            "[caption]".to_owned(),
+            format!("id = {:?}", self.id),
+            "[caption.names]".to_owned(),
+            format!("en = {:?}", self.name("en")),
+            String::new(),
+            "[layout]".to_owned(),
+            format!("chars_per_line = {}", self.layout.chars_per_line),
+            format!("lines = {}", self.layout.lines),
+        ];
+        if let Some(wpl) = self.layout.words_per_line {
+            lines.push(format!("words_per_line = {wpl}"));
+        }
+        lines.push(format!("max_seconds = {}", self.layout.max_seconds));
+        lines.extend([
+            String::new(),
+            "[look]".to_owned(),
+            format!("font_family = {:?}", self.look.font_family),
+            format!("font_weight = {}", self.look.font_weight),
+            format!("size = {}", self.size),
+            format!("color = {:?}", hex(self.look.color)),
+            format!(
+                "case = {:?}",
+                match self.look.case {
+                    TextCase::Upper => "upper",
+                    TextCase::Lower => "lower",
+                    TextCase::Sentence => "sentence",
+                    _ => "original",
+                }
+            ),
+            format!("shadow = {}", self.look.shadow),
+            format!("line_height = {}", self.look.line_height),
+            format!("plate_radius = {}", self.look.plate_radius),
+        ]);
+        if self.look.stroke_width > 0.0 {
+            lines.push(format!("outline = {:?}", hex(self.look.stroke_color)));
+            lines.push(format!("outline_width = {}", self.look.stroke_width));
+        }
+        if let Some(plate) = self.look.plate {
+            lines.push(format!("plate = {:?}", hex(plate)));
+        }
+        if let Some(wl) = &self.look.word_looks {
+            let push_word = |out: &mut Vec<String>, name: &str, w: &WordLook| {
+                if w.is_empty() {
+                    return;
+                }
+                out.push(String::new());
+                out.push(format!("[words.{name}]"));
+                if let Some(c) = w.color {
+                    out.push(format!("color = {:?}", hex(c)));
+                }
+                if let Some(p) = w.plate {
+                    out.push(format!("plate = {:?}", hex(p)));
+                }
+                if let Some(s) = w.scale {
+                    out.push(format!("scale = {s}"));
+                }
+                if let Some(o) = w.opacity {
+                    out.push(format!("opacity = {o}"));
+                }
+                if let Some(sc) = w.stroke_color {
+                    out.push(format!("outline = {:?}", hex(sc)));
+                }
+                if let Some(fw) = w.font_weight {
+                    out.push(format!("font_weight = {fw}"));
+                }
+            };
+            push_word(&mut lines, "upcoming", &wl.upcoming);
+            push_word(&mut lines, "spoken", &wl.spoken);
+            push_word(&mut lines, "said", &wl.said);
+            push_word(&mut lines, "keyword", &wl.keyword);
+            push_word(&mut lines, "other_line", &wl.other_line);
+            if let Some(m) = &wl.motion {
+                lines.push(String::new());
+                lines.push("[motion]".to_owned());
+                lines.push(format!("kind = {:?}", m.kind.as_str()));
+                lines.push(format!("seconds = {}", m.seconds));
+                lines.push(format!("intensity = {}", m.intensity));
+                lines.push(format!("delay = {}", m.delay));
+                lines.push(format!(
+                    "easing = {:?}",
+                    match m.easing {
+                        concat_doc::model::MotionEasing::Linear => "linear",
+                        concat_doc::model::MotionEasing::EaseIn => "ease-in",
+                        concat_doc::model::MotionEasing::EaseOut
+                        | concat_doc::model::MotionEasing::Unknown(_) => "ease-out",
+                        concat_doc::model::MotionEasing::Ease => "ease",
+                        concat_doc::model::MotionEasing::Spring => "spring",
+                    }
+                ));
+                if let Some(ek) = &m.exit_kind {
+                    lines.push(format!("exit_kind = {:?}", ek.as_str()));
+                    lines.push(format!("exit_seconds = {}", m.exit_seconds));
+                }
+            }
+            if let Some(v) = &wl.variety {
+                lines.push(String::new());
+                lines.push("[variety]".to_owned());
+                let cols: Vec<String> = v.colors.iter().copied().map(hex).collect();
+                lines.push(format!("spoken_colors = {cols:?}"));
+                lines.push(format!(
+                    "order = {:?}",
+                    match v.order {
+                        VarietyOrder::Shuffle => "shuffle",
+                        _ => "sequence",
+                    }
+                ));
+            }
+        }
+        lines.push(String::new());
+        lines.join("\n")
+    }
+
+    /// Parses a portable JSON template produced by [`Self::to_json`] (validates
+    /// through the same strict TOML package validator).
+    pub fn from_json(value: &serde_json::Value) -> Result<CaptionPackage, PackageError> {
+        let obj = value.as_object().ok_or_else(|| PackageError {
+            id: None,
+            message: "template JSON must be an object".to_owned(),
+        })?;
+        let id = obj
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("user.custom")
+            .to_owned();
+        let name = obj
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("Custom Template");
+        let safe_id = if id.starts_with(&format!("{BUILTIN_AUTHOR}.")) {
+            format!("user.{}", id.trim_start_matches("concat."))
+        } else {
+            id
+        };
+        let mut toml_lines = vec![
+            format!("format = {FORMAT}"),
+            "[caption]".to_owned(),
+            format!("id = {safe_id:?}"),
+            "[caption.names]".to_owned(),
+            format!("en = {name:?}"),
+        ];
+        if let Some(layout) = obj.get("layout").and_then(serde_json::Value::as_object) {
+            toml_lines.push("[layout]".to_owned());
+            if let Some(v) = layout.get("charsPerLine").and_then(serde_json::Value::as_u64) {
+                toml_lines.push(format!("chars_per_line = {v}"));
+            }
+            if let Some(v) = layout.get("lines").and_then(serde_json::Value::as_u64) {
+                toml_lines.push(format!("lines = {v}"));
+            }
+            if let Some(v) = layout.get("wordsPerLine").and_then(serde_json::Value::as_u64) {
+                toml_lines.push(format!("words_per_line = {v}"));
+            }
+            if let Some(v) = layout.get("maxSeconds").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("max_seconds = {v}"));
+            }
+        }
+        if let Some(look) = obj.get("look").and_then(serde_json::Value::as_object) {
+            toml_lines.push("[look]".to_owned());
+            if let Some(v) = look.get("fontFamily").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("font_family = {v:?}"));
+            }
+            if let Some(v) = look.get("fontWeight").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("font_weight = {v}"));
+            }
+            if let Some(v) = look.get("size").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("size = {v}"));
+            }
+            if let Some(v) = look.get("color").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("color = {v:?}"));
+            }
+            if let Some(v) = look.get("case").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("case = {v:?}"));
+            }
+            if let Some(v) = look.get("outline").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("outline = {v:?}"));
+            }
+            if let Some(v) = look.get("outlineWidth").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("outline_width = {v}"));
+            }
+            if let Some(v) = look.get("shadow").and_then(serde_json::Value::as_bool) {
+                toml_lines.push(format!("shadow = {v}"));
+            }
+            if let Some(v) = look.get("plate").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("plate = {v:?}"));
+            }
+            if let Some(v) = look.get("plateRadius").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("plate_radius = {v}"));
+            }
+            if let Some(v) = look.get("lineHeight").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("line_height = {v}"));
+            }
+        }
+        if let Some(words) = obj.get("words").and_then(serde_json::Value::as_object) {
+            for (json_key, toml_key) in [
+                ("upcoming", "upcoming"),
+                ("spoken", "spoken"),
+                ("said", "said"),
+                ("keyword", "keyword"),
+                ("otherLine", "other_line"),
+            ] {
+                if let Some(w) = words.get(json_key).and_then(serde_json::Value::as_object) {
+                    let mut section = Vec::new();
+                    if let Some(v) = w.get("color").and_then(serde_json::Value::as_str) {
+                        section.push(format!("color = {v:?}"));
+                    }
+                    if let Some(v) = w.get("plate").and_then(serde_json::Value::as_str) {
+                        section.push(format!("plate = {v:?}"));
+                    }
+                    if let Some(v) = w.get("scale").and_then(serde_json::Value::as_f64) {
+                        section.push(format!("scale = {v}"));
+                    }
+                    if let Some(v) = w.get("opacity").and_then(serde_json::Value::as_f64) {
+                        section.push(format!("opacity = {v}"));
+                    }
+                    if let Some(v) = w.get("outline").and_then(serde_json::Value::as_str) {
+                        section.push(format!("outline = {v:?}"));
+                    }
+                    if let Some(v) = w.get("fontWeight").and_then(serde_json::Value::as_f64) {
+                        section.push(format!("font_weight = {v}"));
+                    }
+                    if !section.is_empty() {
+                        toml_lines.push(format!("[words.{toml_key}]"));
+                        toml_lines.extend(section);
+                    }
+                }
+            }
+        }
+        if let Some(motion) = obj.get("motion").and_then(serde_json::Value::as_object) {
+            toml_lines.push("[motion]".to_owned());
+            if let Some(v) = motion.get("kind").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("kind = {v:?}"));
+            }
+            if let Some(v) = motion.get("seconds").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("seconds = {v}"));
+            }
+            if let Some(v) = motion.get("intensity").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("intensity = {v}"));
+            }
+            if let Some(v) = motion.get("delay").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("delay = {v}"));
+            }
+            if let Some(v) = motion.get("easing").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("easing = {v:?}"));
+            }
+            if let Some(v) = motion.get("exitKind").and_then(serde_json::Value::as_str) {
+                toml_lines.push(format!("exit_kind = {v:?}"));
+            }
+            if let Some(v) = motion.get("exitSeconds").and_then(serde_json::Value::as_f64) {
+                toml_lines.push(format!("exit_seconds = {v}"));
+            }
+        }
+        if let Some(variety) = obj.get("variety").and_then(serde_json::Value::as_object)
+            && let Some(cols) = variety
+                .get("spokenColors")
+                .and_then(serde_json::Value::as_array)
+        {
+            let list: Vec<String> = cols
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(|s| format!("{s:?}"))
+                .collect();
+            if !list.is_empty() {
+                toml_lines.push("[variety]".to_owned());
+                toml_lines.push(format!("spoken_colors = [{}]", list.join(", ")));
+                if let Some(ord) = variety.get("order").and_then(serde_json::Value::as_str) {
+                    toml_lines.push(format!("order = {ord:?}"));
+                }
+            }
+        }
+        CaptionPackage::parse(&toml_lines.join("\n"), false)
+    }
+
+    /// Saves a user-defined template as `<dir>/<slug>/caption.toml`.
+    pub fn save_custom(dirs: &AppDirs, package: &CaptionPackage) -> Result<PathBuf, PackageError> {
+        let safe_id = package
+            .id
+            .strip_prefix(&format!("{BUILTIN_AUTHOR}."))
+            .map(|rest| format!("user.{rest}"))
+            .unwrap_or_else(|| package.id.clone());
+        let mut copy = package.clone();
+        copy.id = safe_id.clone();
+        copy.builtin = false;
+        copy.name_key = None;
+        let toml = copy.to_toml();
+        // Validate round-trip before writing to disk.
+        CaptionPackage::parse(&toml, false)?;
+        let slug = safe_id.replace('.', "-");
+        let folder = dirs.caption_styles().join(slug);
+        std::fs::create_dir_all(&folder).map_err(|e| PackageError {
+            id: Some(safe_id.clone()),
+            message: format!("{}: {e}", folder.display()),
+        })?;
+        let file = folder.join("caption.toml");
+        std::fs::write(&file, toml).map_err(|e| PackageError {
+            id: Some(safe_id),
+            message: format!("{}: {e}", file.display()),
+        })?;
+        Ok(file)
     }
 
     /// The line its card shows in `language`, or in English where it has
@@ -553,24 +1057,60 @@ impl WordTable {
 struct MotionTable {
     kind: String,
     seconds: Option<f64>,
+    intensity: Option<f64>,
+    delay: Option<f64>,
+    easing: Option<String>,
+    exit_kind: Option<String>,
+    exit_seconds: Option<f64>,
 }
 
 impl MotionTable {
     fn motion(self) -> Result<WordMotion, String> {
-        let kind = match self.kind.as_str() {
-            "pop" => WordMotionKind::Pop,
-            "bounce" => WordMotionKind::Bounce,
-            "rise" => WordMotionKind::Rise,
-            "fade" => WordMotionKind::Fade,
-            other => {
+        let kind = WordMotionKind::parse(&self.kind).ok_or_else(|| {
+            format!(
+                "motion.kind: `{}` is not a supported animation kind",
+                self.kind
+            )
+        })?;
+        let seconds = self.seconds.unwrap_or(0.2);
+        within("motion.seconds", seconds, 0.0, 5.0)?;
+        let intensity = self.intensity.unwrap_or(1.0);
+        within("motion.intensity", intensity, 0.1, 3.0)?;
+        let delay = self.delay.unwrap_or(0.0);
+        within("motion.delay", delay, 0.0, 2.0)?;
+        let easing = match self.easing.as_deref() {
+            None | Some("ease-out") => concat_doc::model::MotionEasing::EaseOut,
+            Some("linear") => concat_doc::model::MotionEasing::Linear,
+            Some("ease-in") => concat_doc::model::MotionEasing::EaseIn,
+            Some("ease") => concat_doc::model::MotionEasing::Ease,
+            Some("spring") | Some("elastic") => concat_doc::model::MotionEasing::Spring,
+            Some(other) => {
                 return Err(format!(
-                    "motion.kind: `{other}` is not pop, bounce, rise or fade"
+                    "motion.easing: `{other}` is not linear, ease-in, ease-out, ease or spring"
                 ));
             }
         };
-        let seconds = self.seconds.unwrap_or(0.2);
-        within("motion.seconds", seconds, 0.0, 5.0)?;
-        Ok(WordMotion { kind, seconds })
+        let exit_kind = self
+            .exit_kind
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| {
+                WordMotionKind::parse(s).ok_or_else(|| {
+                    format!("motion.exit_kind: `{s}` is not a supported animation kind")
+                })
+            })
+            .transpose()?;
+        let exit_seconds = self.exit_seconds.unwrap_or(0.0);
+        within("motion.exit_seconds", exit_seconds, 0.0, 2.0)?;
+        Ok(WordMotion {
+            kind,
+            seconds,
+            intensity,
+            delay,
+            easing,
+            exit_kind,
+            exit_seconds,
+        })
     }
 }
 
@@ -634,7 +1174,13 @@ mod tests {
     #[test]
     fn every_built_in_loads_and_classic_is_first_and_plain() {
         let builtins = builtins();
-        assert_eq!(builtins.len(), 7);
+        assert_eq!(builtins.len(), 60);
+        let lyrics: Vec<_> = builtins.iter().filter(|p| p.id.starts_with("concat.lyric-")).collect();
+        assert_eq!(lyrics.len(), 20);
+        for style in lyrics {
+            assert_eq!(style.category(), "lyrics");
+            assert!(style.look.word_looks.as_ref().unwrap().motion.is_some());
+        }
         assert_eq!(builtins[0].id, CLASSIC);
         assert!(builtins[0].look.word_looks.is_none(), "classic is plain");
         for package in builtins {
@@ -731,6 +1277,11 @@ order = "shuffle"
             looks.motion.map(|m| (m.kind, m.seconds)),
             Some((WordMotionKind::Bounce, 0.2))
         );
+        // Verify JSON template export/import round-trip!
+        let json = package.to_json();
+        let reparsed = CaptionPackage::from_json(&json).expect("json round-trip");
+        assert_eq!(reparsed.id, package.id);
+        assert_eq!(reparsed.layout, package.layout);
         assert_eq!(looks.variety.map(|v| v.order), Some(VarietyOrder::Shuffle));
     }
 
@@ -782,9 +1333,10 @@ order = "shuffle"
         );
         assert_eq!(errors.len(), 1, "{errors:?}");
         let every = all(&dirs);
-        assert_eq!(every.len(), 8);
+        let count = builtins().len();
+        assert_eq!(every.len(), count + 1);
         assert_eq!(every[0].id, CLASSIC);
-        assert_eq!(every[7].id, "someone.bold");
+        assert_eq!(every[count].id, "someone.bold");
         assert!(find(&dirs, "someone.bold").is_some());
         assert!(find(&dirs, "concat.pop").is_some());
         assert!(find(&dirs, "nobody.none").is_none());

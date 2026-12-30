@@ -1,0 +1,45 @@
+# Poetic two-line lyrics style in display serif: upcoming words stay soft,
+# the sung word brightens smoothly and gently fades in.
+format = 1
+
+[caption]
+id = "concat.lyrics-fade"
+name_key = "captionStyle.lyricsFade"
+[caption.names]
+en = "Lyrics Fade"
+
+[caption.samples]
+en = "Feel every note\nfade into view"
+fr = "Sentez chaque note\napparaître en douceur"
+ja = "一音ずつ\n静かに浮かぶ"
+ur = "ہر سر کو نرمی سے\nابھرتے دیکھیں"
+"zh-Hans" = "感受每个音符\n缓缓浮现"
+
+[layout]
+chars_per_line = 34
+lines = 2
+max_seconds = 5.0
+
+[look]
+font_family = "DM Serif Display"
+font_weight = 400
+size = 1.05
+color = "#fff8ec"
+outline = "#000000"
+outline_width = 0.0025
+shadow = true
+line_height = 1.25
+
+[words.upcoming]
+opacity = 0.28
+
+[words.spoken]
+color = "#ffffff"
+scale = 1.06
+
+[words.other_line]
+opacity = 0.42
+
+[motion]
+kind = "fade"
+seconds = 0.28

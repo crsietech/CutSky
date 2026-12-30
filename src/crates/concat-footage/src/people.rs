@@ -1251,6 +1251,8 @@ mod tests {
     fn a_face_is_a_head_over_a_body_inside_the_picture() {
         let face = |bounds| Face {
             bounds,
+            right_eye: (0.0, 0.0),
+            left_eye: (0.0, 0.0),
             mouth: (0.0, 0.0),
             nose: (0.0, 0.0),
             sure: 0.9,

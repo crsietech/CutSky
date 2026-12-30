@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body{margin:0;overflow:hidden;color:white;font:700 4vw/1.1 "Segoe UI",sans-serif}
+main{display:flex;align-items:center;justify-content:center;height:100vh;box-sizing:border-box}
+div{filter:drop-shadow(0 1vw 2vw #09172940)}
+div{background:#fff;color:#152032;display:flex;align-items:center;padding:3vw 4vw;border-radius:10vw;width:74vw;gap:3vw}i{width:3vw;height:3vw;border-radius:50%;border:.45vw solid;position:relative}i:after{content:"";position:absolute;width:2vw;height:.45vw;background:currentColor;transform:rotate(45deg);top:3.4vw;left:2.4vw}b{width:.35vw;height:4vw;background:#0d9f83}
+</style>
+<main><div><i></i><span></span><b></b></div></main>
+<script>
+const clamp=x=>Math.max(0,Math.min(1,x));
+const ease=x=>1-(1-x)**3;
+const card=document.querySelector('div');
+window.renderAt=function(t,duration){
+  const p=clamp(t/duration);
+  const enter=ease(clamp(p/.22));
+  const exit=clamp((p-.84)/.16)**2;
+  card.style.opacity=enter*(1-exit);
+  card.style.transform='translateY('+(6*(1-enter+exit))+'vh)';
+  document.querySelector('span').textContent='How to edit offline'.slice(0,Math.floor(19*clamp((p-.15)/.55)));
+document.querySelector('b').style.opacity=Math.sin(t*14)>0?1:0;
+};
+window.renderAt(1.8,3);
+</script>

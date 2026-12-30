@@ -240,13 +240,13 @@ pub use ids::{
 pub use index::{Derive, Indexed, ItemIndex, Items, LaneIndex, Lanes, SequenceIndex, Sequences};
 pub use item::{
     Blend, BrushTool, Content, Crop, CutIn, Cutout, CutoutMode, Enhanced, Heard, Item, Link,
-    LinkKind, Loop, MediaCut, Motion, Move, Nest, Picture, Sound, Stabilize, Stroke, Subject, Take,
-    VoiceKind, VoiceMix,
+    LinkKind, Loop, MediaCut, Motion, MotionOpts, Move, Nest, Picture, Sound, Stabilize, StickerMeta,
+    Stroke, Subject, Take, VoiceKind, VoiceMix,
 };
 pub use look::{
-    CaptionLook, Gradient, LineHead, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, TextCase, TextRun, TimedWord, Title, VarietyOrder, WordLook, WordLooks, WordMotion,
-    WordMotionKind, WordTime, WordVariety, realign_words, tidy_words, word_spans,
+    CaptionLook, Gradient, LineHead, MotionEasing, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign,
+    StrokeDash, TextAlign, TextCase, TextRun, TimedWord, Title, VarietyOrder, WordLook, WordLooks,
+    WordMotion, WordMotionKind, WordTime, WordVariety, realign_words, tidy_words, word_spans,
 };
 pub use media::{
     BeatMarks, ColorRange, ColorSpace, Media, MediaKind, MediaOrigin, Size, SoundStream,

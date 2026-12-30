@@ -1,0 +1,14 @@
+id = "concat.sunset-script"
+name = "Sunset lyrics"
+language = "Latin"
+order = 69
+
+[style]
+content = "Sunset"
+fontFamily = "Pacifico"
+fontWeight = 400
+fontSize = 0.105
+color = "#ffb56b"
+strokeWidth = 0.007
+strokeColor = "#42112a"
+shadow = true

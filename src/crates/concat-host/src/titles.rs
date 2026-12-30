@@ -1212,6 +1212,8 @@ fn picture_base(item: &Item, index: usize) -> ExportClip {
         stretch_x: base(&p.stretch_x, 1.0),
         stretch_y: base(&p.stretch_y, 1.0),
         opacity: base(&p.opacity, 1.0),
+        hidden: p.hidden,
+        anchor: [p.anchor_x, p.anchor_y],
         fade_in: item.sound.fade_in.display_seconds(),
         fade_out: item.sound.fade_out.display_seconds(),
         motion: concat_export::flatten::motion(&p.motion),
@@ -1658,13 +1660,33 @@ fn motion_keys(
         return Vec::new();
     }
     let keyed = |property: &str| share.animation.iter().any(|key| key.property == property);
-    let begin = (said / share.duration).clamp(0.0, 1.0);
+    let intensity = if motion.intensity.is_finite() {
+        motion.intensity.clamp(0.1, 3.0)
+    } else {
+        1.0
+    };
+    let delay = if motion.delay.is_finite() {
+        motion.delay.clamp(0.0, 2.0)
+    } else {
+        0.0
+    };
+    let begin = ((said + delay) / share.duration).clamp(0.0, 1.0);
     let end = (begin + motion.seconds.max(0.0) / share.duration).min(1.0);
     let at = |f: f64| begin + (end - begin) * f;
     const LINEAR: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
     const EASE_OUT: [f64; 4] = [0.0, 0.0, 0.58, 1.0];
     const EASE_IN: [f64; 4] = [0.42, 0.0, 1.0, 1.0];
     const EASE: [f64; 4] = [0.42, 0.0, 0.58, 1.0];
+    const SPRING: [f64; 4] = [0.22, 1.35, 0.36, 1.0];
+    let primary_ease = match motion.easing {
+        concat_doc::model::MotionEasing::Linear => LINEAR,
+        concat_doc::model::MotionEasing::EaseIn => EASE_IN,
+        concat_doc::model::MotionEasing::EaseOut | concat_doc::model::MotionEasing::Unknown(_) => {
+            EASE_OUT
+        }
+        concat_doc::model::MotionEasing::Ease => EASE,
+        concat_doc::model::MotionEasing::Spring => SPRING,
+    };
     let key = |property: &str, f: f64, value: f64, ease: [f64; 4]| concat_export::ExportKey {
         property: property.to_owned(),
         at: at(f),
@@ -1687,24 +1709,30 @@ fn motion_keys(
     let fade_in = |keys: &mut Vec<concat_export::ExportKey>| {
         if !keyed("opacity") {
             keys.push(key("opacity", 0.0, 0.0, LINEAR));
-            keys.push(key("opacity", 1.0, 1.0, EASE_OUT));
+            keys.push(key("opacity", 1.0, 1.0, primary_ease));
+        }
+    };
+    let scale_about_centre = |keys: &mut Vec<concat_export::ExportKey>, stops: &[(f64, f64, [f64; 4])]| {
+        if focus.is_some() && !keyed("scale") && !keyed("offsetX") && !keyed("offsetY") {
+            for &(f, grown, ease) in stops {
+                keys.push(key("scale", f, grown, ease));
+                keys.push(key("offsetX", f, dx * (1.0 - grown) / frame_w, ease));
+                keys.push(key("offsetY", f, dy * (1.0 - grown) / frame_h, ease));
+            }
         }
     };
     match motion.kind {
         WordMotionKind::Pop => {
-            if focus.is_some() && !keyed("scale") && !keyed("offsetX") && !keyed("offsetY") {
-                for (f, grown, ease) in
-                    [(0.0, 0.7, LINEAR), (0.6, 1.08, EASE_OUT), (1.0, 1.0, EASE)]
-                {
-                    keys.push(key("scale", f, grown, ease));
-                    keys.push(key("offsetX", f, dx * (1.0 - grown) / frame_w, ease));
-                    keys.push(key("offsetY", f, dy * (1.0 - grown) / frame_h, ease));
-                }
-            }
+            let start_s = (1.0 - 0.30 * intensity).max(0.2);
+            let peak_s = 1.0 + 0.08 * intensity;
+            scale_about_centre(
+                &mut keys,
+                &[(0.0, start_s, LINEAR), (0.6, peak_s, primary_ease), (1.0, 1.0, EASE)],
+            );
         }
         WordMotionKind::Bounce => {
             if !keyed("offsetY") {
-                let lift = -0.45 * tall / frame_h;
+                let lift = -0.45 * intensity * tall / frame_h;
                 for (f, y, ease) in [
                     (0.0, lift, LINEAR),
                     (0.5, 0.0, EASE_IN),
@@ -1717,13 +1745,173 @@ fn motion_keys(
         }
         WordMotionKind::Rise => {
             if !keyed("offsetY") {
-                keys.push(key("offsetY", 0.0, 0.35 * tall / frame_h, LINEAR));
-                keys.push(key("offsetY", 1.0, 0.0, EASE_OUT));
+                keys.push(key("offsetY", 0.0, 0.35 * intensity * tall / frame_h, LINEAR));
+                keys.push(key("offsetY", 1.0, 0.0, primary_ease));
             }
             fade_in(&mut keys);
         }
         WordMotionKind::Fade => fade_in(&mut keys),
+        WordMotionKind::ScaleZoom => {
+            let start_s = (1.0 + 0.38 * intensity).min(2.2);
+            scale_about_centre(&mut keys, &[(0.0, start_s, LINEAR), (1.0, 1.0, primary_ease)]);
+            fade_in(&mut keys);
+        }
+        WordMotionKind::Slide => {
+            if !keyed("offsetX") {
+                let shift = -0.10 * intensity;
+                keys.push(key("offsetX", 0.0, shift, LINEAR));
+                keys.push(key("offsetX", 1.0, 0.0, primary_ease));
+            }
+            fade_in(&mut keys);
+        }
+        WordMotionKind::Elastic => {
+            let start_s = (1.0 - 0.45 * intensity).max(0.15);
+            let over_s = 1.0 + 0.18 * intensity;
+            let under_s = (1.0 - 0.06 * intensity).max(0.7);
+            scale_about_centre(
+                &mut keys,
+                &[
+                    (0.0, start_s, LINEAR),
+                    (0.42, over_s, SPRING),
+                    (0.72, under_s, EASE_OUT),
+                    (1.0, 1.0, EASE),
+                ],
+            );
+            fade_in(&mut keys);
+        }
+        WordMotionKind::Shake => {
+            if !keyed("offsetX") {
+                let amp = 0.012 * intensity;
+                for (f, ox) in [
+                    (0.0, 0.0),
+                    (0.18, -amp),
+                    (0.36, amp),
+                    (0.54, -amp * 0.65),
+                    (0.72, amp * 0.45),
+                    (0.88, -amp * 0.2),
+                    (1.0, 0.0),
+                ] {
+                    keys.push(key("offsetX", f, ox, LINEAR));
+                }
+            }
+            if !keyed("rotation") {
+                let deg = 2.6 * intensity;
+                keys.push(key("rotation", 0.0, 0.0, LINEAR));
+                keys.push(key("rotation", 0.25, -deg, LINEAR));
+                keys.push(key("rotation", 0.55, deg * 0.6, LINEAR));
+                keys.push(key("rotation", 1.0, 0.0, EASE_OUT));
+            }
+        }
+        WordMotionKind::Rotate => {
+            if !keyed("rotation") {
+                keys.push(key("rotation", 0.0, -9.0 * intensity, LINEAR));
+                keys.push(key("rotation", 0.68, 2.0 * intensity, primary_ease));
+                keys.push(key("rotation", 1.0, 0.0, EASE));
+            }
+            let start_s = (1.0 - 0.16 * intensity).max(0.5);
+            scale_about_centre(&mut keys, &[(0.0, start_s, LINEAR), (1.0, 1.0, primary_ease)]);
+            fade_in(&mut keys);
+        }
+        WordMotionKind::BlurReveal => {
+            // Smooth defocus-feel reveal using opacity ramp + gentle scale settle.
+            let start_s = 1.0 + 0.14 * intensity;
+            scale_about_centre(&mut keys, &[(0.0, start_s, LINEAR), (1.0, 1.0, primary_ease)]);
+            if !keyed("opacity") {
+                keys.push(key("opacity", 0.0, 0.0, LINEAR));
+                keys.push(key("opacity", 0.55, 0.68, EASE_OUT));
+                keys.push(key("opacity", 1.0, 1.0, EASE));
+            }
+        }
+        WordMotionKind::Typewriter => {
+            // Crisp binary step-in so each word snaps on cleanly like a typewriter.
+            if !keyed("opacity") {
+                keys.push(key("opacity", 0.0, 0.0, LINEAR));
+                keys.push(key("opacity", 0.08, 1.0, LINEAR));
+                keys.push(key("opacity", 1.0, 1.0, LINEAR));
+            }
+        }
+        WordMotionKind::GlowPulse => {
+            let peak_s = 1.0 + 0.10 * intensity;
+            scale_about_centre(
+                &mut keys,
+                &[
+                    (0.0, 1.0, LINEAR),
+                    (0.45, peak_s, EASE_OUT),
+                    (1.0, 1.0, EASE_IN),
+                ],
+            );
+            if !keyed("opacity") {
+                keys.push(key("opacity", 0.0, 0.72, LINEAR));
+                keys.push(key("opacity", 0.45, 1.0, EASE_OUT));
+                keys.push(key("opacity", 1.0, 0.96, EASE));
+            }
+        }
+        WordMotionKind::ColorFill => {
+            // Progressive karaoke horizontal settle + subtle vertical lift.
+            if !keyed("stretchX") {
+                let start_sx = (1.0 - 0.18 * intensity).max(0.55);
+                keys.push(key("stretchX", 0.0, start_sx, LINEAR));
+                keys.push(key("stretchX", 1.0, 1.0, primary_ease));
+            }
+            if !keyed("opacity") {
+                keys.push(key("opacity", 0.0, 0.55, LINEAR));
+                keys.push(key("opacity", 0.35, 1.0, EASE_OUT));
+                keys.push(key("opacity", 1.0, 1.0, LINEAR));
+            }
+        }
+        WordMotionKind::LetterByLetter => {
+            // Crisp stepped micro-rise cadence mimicking letter-by-letter reveal.
+            if !keyed("opacity") {
+                for (f, op) in [(0.0, 0.0), (0.25, 0.35), (0.5, 0.68), (0.75, 0.90), (1.0, 1.0)] {
+                    keys.push(key("opacity", f, op, LINEAR));
+                }
+            }
+            if !keyed("offsetY") {
+                let lift = 0.14 * intensity * tall / frame_h;
+                keys.push(key("offsetY", 0.0, lift, LINEAR));
+                keys.push(key("offsetY", 0.65, 0.0, primary_ease));
+                keys.push(key("offsetY", 1.0, 0.0, LINEAR));
+            }
+        }
         WordMotionKind::Unknown(_) => {}
+    }
+
+    // Optional exit animation anchored at the tail of the word's share window.
+    if let Some(exit_kind) = &motion.exit_kind
+        && motion.exit_seconds > 0.0
+        && !matches!(exit_kind, WordMotionKind::Unknown(_))
+    {
+        let exit_start = (1.0 - motion.exit_seconds / share.duration).clamp(end, 1.0);
+        if exit_start < 0.999 {
+            let ek = |property: &str, at_t: f64, value: f64, ease: [f64; 4]| concat_export::ExportKey {
+                property: property.to_owned(),
+                at: at_t,
+                value,
+                ease,
+            };
+            match exit_kind {
+                WordMotionKind::Fade | WordMotionKind::BlurReveal | WordMotionKind::Typewriter => {
+                    keys.push(ek("opacity", exit_start, 1.0, LINEAR));
+                    keys.push(ek("opacity", 1.0, 0.0, EASE_IN));
+                }
+                WordMotionKind::Slide => {
+                    keys.push(ek("offsetX", exit_start, 0.0, LINEAR));
+                    keys.push(ek("offsetX", 1.0, 0.08 * intensity, EASE_IN));
+                    keys.push(ek("opacity", exit_start, 1.0, LINEAR));
+                    keys.push(ek("opacity", 1.0, 0.0, EASE_IN));
+                }
+                WordMotionKind::Rise => {
+                    keys.push(ek("offsetY", exit_start, 0.0, LINEAR));
+                    keys.push(ek("offsetY", 1.0, -0.25 * intensity * tall / frame_h, EASE_IN));
+                    keys.push(ek("opacity", exit_start, 1.0, LINEAR));
+                    keys.push(ek("opacity", 1.0, 0.0, EASE_IN));
+                }
+                _ => {
+                    keys.push(ek("opacity", exit_start, 1.0, LINEAR));
+                    keys.push(ek("opacity", 1.0, 0.0, EASE_IN));
+                }
+            }
+        }
     }
     keys
 }
@@ -1755,6 +1943,9 @@ fn cut_to(clip: ExportClip, from: f64, to: f64) -> ExportClip {
             enter: motion.enter.filter(|_| first),
             exit: motion.exit.filter(|_| last),
             cycle: motion.cycle,
+            enter_opts: if first { motion.enter_opts } else { Default::default() },
+            exit_opts: if last { motion.exit_opts } else { Default::default() },
+            cycle_opts: motion.cycle_opts,
         }),
         ..clip
     }
@@ -2206,10 +2397,7 @@ mod tests {
             content: "one two three".into(),
             words: vec![timed(0.2, 0, 3), timed(0.8, 4, 7), timed(1.5, 8, 13)],
             word_looks: Some(Box::new(WordLooks {
-                motion: Some(WordMotion {
-                    kind: WordMotionKind::Pop,
-                    seconds: 0.2,
-                }),
+                motion: Some(WordMotion::simple(WordMotionKind::Pop, 0.2)),
                 ..WordLooks::default()
             })),
             ..Title::default()
@@ -2381,7 +2569,11 @@ mod tests {
             }
             paths.insert(card.still);
         }
-        assert_eq!(paths.len(), 7, "each its own");
+        assert_eq!(
+            paths.len(),
+            crate::caption_styles::builtins().len(),
+            "each its own"
+        );
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 

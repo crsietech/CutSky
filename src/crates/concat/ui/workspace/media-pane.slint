@@ -18,6 +18,8 @@ import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 import { Transcript, TranscriptPage } from "transcript-page.slint";
+import { Motion, MotionPage } from "motion-page.slint";
+import { Stickers, StickersPage } from "stickers-page.slint";
 
 export { SourcePreview }
 
@@ -1701,6 +1703,8 @@ export component MediaPane inherits Rectangle {
     changed tab => {
         Sounds.shown(root.tab == 8);
         if (root.tab != 10) { Transcript.shown(false); }
+        Motion.shown(root.tab == 11);
+        if (root.tab == 2) { Stickers.init-page(); }
     }
     /// The Audio page's shelf: 0 = Mine, 10 = Voices, 11 = Styles. 1 was
     /// Concat's own sounds, off the page until their list is published (#60).
@@ -1897,6 +1901,12 @@ export component MediaPane inherits Rectangle {
                             label: I18n.t("mediaPane.templates");
                             current: root.tab == 6;
                             clicked => { root.tab = 6; }
+                        }
+                        LibraryTab {
+                            glyph: Glyph.sparkle;
+                            label: "Motion";
+                            current: root.tab == 11;
+                            clicked => { root.tab = 11; }
                         }
                         }
                     }
@@ -2157,8 +2167,75 @@ export component MediaPane inherits Rectangle {
                         }
                         if root.stickers-open: CategoryRow {
                             height: 24px;
+                            label: "All Stickers";
+                            current: Stickers.view-tab == 0 && Stickers.filter-mode != 3 && Stickers.filter-mode != 4;
+                            clicked => {
+                                Stickers.view-tab = 0;
+                                Stickers.category-index = 0;
+                                Stickers.filter-mode = 0;
+                                Stickers.view-tab-changed(0);
+                                Stickers.category-changed(0);
+                                Stickers.filter-changed(0);
+                                Stickers.init-page();
+                            }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
+                            label: "Viral & Trending";
+                            current: Stickers.view-tab == 0 && Stickers.filter-mode == 3;
+                            clicked => {
+                                Stickers.view-tab = 0;
+                                Stickers.category-index = 0;
+                                Stickers.filter-mode = 3;
+                                Stickers.view-tab-changed(0);
+                                Stickers.category-changed(0);
+                                Stickers.filter-changed(3);
+                                Stickers.init-page();
+                            }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
+                            label: "Favorites";
+                            current: Stickers.view-tab == 0 && Stickers.filter-mode == 4;
+                            clicked => {
+                                Stickers.view-tab = 0;
+                                Stickers.category-index = 0;
+                                Stickers.filter-mode = 4;
+                                Stickers.view-tab-changed(0);
+                                Stickers.category-changed(0);
+                                Stickers.filter-changed(4);
+                                Stickers.init-page();
+                            }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
+                            label: "AI Generator";
+                            current: Stickers.view-tab == 1;
+                            clicked => { Stickers.view-tab = 1; Stickers.view-tab-changed(1); Stickers.init-page(); }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
+                            label: "Procedural Animator";
+                            current: Stickers.view-tab == 2;
+                            clicked => { Stickers.view-tab = 2; Stickers.view-tab-changed(2); }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
+                            label: "Custom Maker";
+                            current: Stickers.view-tab == 3;
+                            clicked => { Stickers.view-tab = 3; Stickers.view-tab-changed(3); }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
+                            label: "Auto Stickers";
+                            current: Stickers.view-tab == 4;
+                            clicked => { Stickers.view-tab = 4; Stickers.view-tab-changed(4); }
+                        }
+                        if root.stickers-open: CategoryRow {
+                            height: 24px;
                             label: I18n.t("mediaPane.shapes");
-                            current: true;
+                            current: Stickers.view-tab == 5;
+                            clicked => { Stickers.view-tab = 5; Stickers.view-tab-changed(5); }
                         }
                     }
 
@@ -2329,8 +2406,20 @@ export component MediaPane inherits Rectangle {
                 height: parent.height;
             }
 
+            if root.tab == 11: MotionPage {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+
+            if root.tab == 2 && Stickers.view-tab != 5: StickersPage {
+                x: root.sidebar + 1px;
+                width: Math.max(0px, parent.width - root.sidebar - 1px);
+                height: parent.height;
+            }
+
             pages := PaneScroll {
-                visible: root.tab != 10;
+                visible: root.tab != 10 && root.tab != 11 && !(root.tab == 2 && Stickers.view-tab != 5);
                 x: root.sidebar + 1px;
                 width: Math.max(0px, parent.width - root.sidebar - 1px);
                 height: parent.height;
@@ -2563,7 +2652,7 @@ export component MediaPane inherits Rectangle {
 
                 // The figures. Each card is one shape, placed at the
                 // playhead on a click or dragged onto a lane.
-                if root.tab == 2: HorizontalLayout {
+                if root.tab == 2 && Stickers.view-tab == 5: HorizontalLayout {
                     padding: 8px;
 
                     ShapeGrid {

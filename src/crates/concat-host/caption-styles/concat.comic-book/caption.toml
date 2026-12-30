@@ -1,0 +1,45 @@
+format = 1
+
+[caption]
+id = "concat.comic-book"
+name_key = "captionStyle.comicBook"
+[caption.names]
+en = "Comic Book"
+
+[caption.samples]
+en = "BOOM! POW!\nSUPER HERO!"
+fr = "BOOM! PAF!\nSUPER HÉROS!"
+ja = "ドカン！バシッ！\nヒーロー登場！"
+ur = "دھماکا! زوردار!\nسپر ہیرو!"
+"zh-Hans" = "轰！啪！\n超级英雄！"
+
+[layout]
+chars_per_line = 20
+lines = 1
+words_per_line = 3
+max_seconds = 2.2
+
+[look]
+font_family = "Bangers"
+font_weight = 400
+size = 1.32
+color = "#ffeb3b"
+case = "upper"
+outline = "#000000"
+outline_width = 0.01
+shadow = true
+plate = "#e11d48e6"
+plate_radius = 0.18
+
+[words.spoken]
+color = "#ffffff"
+scale = 1.18
+
+[words.keyword]
+color = "#38bdf8"
+
+[motion]
+kind = "rotate"
+seconds = 0.2
+intensity = 1.0
+easing = "spring"

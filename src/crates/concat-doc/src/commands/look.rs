@@ -333,6 +333,21 @@ impl Ed<'_> {
             if let Some(volume) = p.volume.filter(|v| v.is_finite()) {
                 item.sound.volume.value = volume.max(0.0);
             }
+            if let Some(ax) = p.anchor_x.filter(|v| v.is_finite()) {
+                item.picture.anchor_x = ax.clamp(-0.5, 0.5);
+            }
+            if let Some(ay) = p.anchor_y.filter(|v| v.is_finite()) {
+                item.picture.anchor_y = ay.clamp(-0.5, 0.5);
+            }
+            if let Some(locked) = p.locked {
+                item.picture.locked = locked;
+            }
+            if let Some(hidden) = p.hidden {
+                item.picture.hidden = hidden;
+            }
+            if let Some(sticker) = p.sticker {
+                item.picture.sticker = sticker;
+            }
         })
     }
 

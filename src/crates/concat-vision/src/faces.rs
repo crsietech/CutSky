@@ -43,12 +43,126 @@ const SMALL: f32 = 0.12;
 pub struct Face {
     /// Its box, brows to chin: left, top, right, bottom.
     pub bounds: [f32; 4],
+    /// The subject's right eye (viewer's left).
+    pub right_eye: (f32, f32),
+    /// The subject's left eye (viewer's right).
+    pub left_eye: (f32, f32),
     /// The middle of its mouth.
     pub mouth: (f32, f32),
     /// The tip of its nose.
     pub nose: (f32, f32),
     /// How sure the model is, 0 to 1.
     pub sure: f32,
+}
+
+impl Face {
+    /// Midpoint between both detected eyes.
+    pub fn eye_center(&self) -> (f32, f32) {
+        (
+            (self.right_eye.0 + self.left_eye.0) * 0.5,
+            (self.right_eye.1 + self.left_eye.1) * 0.5,
+        )
+    }
+
+    /// Distance between both detected eyes in normalized frame units.
+    pub fn eye_distance(&self) -> f32 {
+        let dx = self.left_eye.0 - self.right_eye.0;
+        let dy = self.left_eye.1 - self.right_eye.1;
+        (dx * dx + dy * dy).sqrt()
+    }
+}
+
+/// Adaptive temporal smoother for per-frame face boxes and landmarks.
+///
+/// Matches detections across consecutive frames by box overlap (IoU) and
+/// center distance, then applies velocity-adaptive low-pass filtering
+/// (strong damping when still to remove BlazeFace jitter; responsive alpha
+/// during rapid head turns). Holds briefly through blinks/occlusions.
+#[derive(Clone, Debug, Default)]
+pub struct FaceSmoother {
+    tracks: Vec<TrackedFace>,
+}
+
+#[derive(Clone, Debug)]
+struct TrackedFace {
+    face: Face,
+    missed: u32,
+}
+
+impl FaceSmoother {
+    /// Creates an empty smoother with no active tracks.
+    pub fn new() -> FaceSmoother {
+        FaceSmoother { tracks: Vec::new() }
+    }
+
+    /// Resets all tracked faces (e.g. on a hard scene cut).
+    pub fn reset(&mut self) {
+        self.tracks.clear();
+    }
+
+    /// Updates tracks from the latest frame's raw detections and returns
+    /// smoothly filtered faces in track order so changing confidence does not swap faces.
+    pub fn update(&mut self, detections: &[Face]) -> Vec<Face> {
+        const MAX_MISSED: u32 = 6;
+        let mut used = vec![false; self.tracks.len()];
+
+        for det in detections {
+            let det_cx = (det.bounds[0] + det.bounds[2]) * 0.5;
+            let det_cy = (det.bounds[1] + det.bounds[3]) * 0.5;
+            let mut best: Option<(usize, f32)> = None;
+            for (i, tr) in self.tracks.iter().enumerate() {
+                if used[i] {
+                    continue;
+                }
+                let iou = shared(&tr.face.bounds, &det.bounds);
+                let tcx = (tr.face.bounds[0] + tr.face.bounds[2]) * 0.5;
+                let tcy = (tr.face.bounds[1] + tr.face.bounds[3]) * 0.5;
+                let dist = ((det_cx - tcx).powi(2) + (det_cy - tcy).powi(2)).sqrt();
+                let score = iou - dist * 0.5;
+                if (iou >= 0.15 || dist <= 0.16)
+                    && best.is_none_or(|(_, prev)| score > prev)
+                {
+                    best = Some((i, score));
+                }
+            }
+            if let Some((idx, _)) = best {
+                used[idx] = true;
+                let prev = &self.tracks[idx].face;
+                let bw = (det.bounds[2] - det.bounds[0]).max(0.02);
+                let pcx = (prev.bounds[0] + prev.bounds[2]) * 0.5;
+                let pcy = (prev.bounds[1] + prev.bounds[3]) * 0.5;
+                let move_rel = (((det_cx - pcx).powi(2) + (det_cy - pcy).powi(2)).sqrt() / bw)
+                    .clamp(0.0, 2.0);
+                // Rock-steady when still (0.20), snappy on fast turns (up to 0.72).
+                let alpha = (0.20 + move_rel * 0.45).clamp(0.20, 0.72);
+                let lerp = |a: f32, b: f32| a + (b - a) * alpha;
+                let lerp2 = |a: (f32, f32), b: (f32, f32)| (lerp(a.0, b.0), lerp(a.1, b.1));
+                self.tracks[idx].face = Face {
+                    bounds: std::array::from_fn(|k| lerp(prev.bounds[k], det.bounds[k])),
+                    right_eye: lerp2(prev.right_eye, det.right_eye),
+                    left_eye: lerp2(prev.left_eye, det.left_eye),
+                    mouth: lerp2(prev.mouth, det.mouth),
+                    nose: lerp2(prev.nose, det.nose),
+                    sure: lerp(prev.sure, det.sure),
+                };
+                self.tracks[idx].missed = 0;
+            } else {
+                self.tracks.push(TrackedFace {
+                    face: *det,
+                    missed: 0,
+                });
+                used.push(true);
+            }
+        }
+
+        for (i, tr) in self.tracks.iter_mut().enumerate() {
+            if !used[i] {
+                tr.missed += 1;
+            }
+        }
+        self.tracks.retain(|tr| tr.missed <= MAX_MISSED);
+        self.tracks.iter().map(|tr| tr.face).collect()
+    }
 }
 
 /// The loaded model. `Sync`: each caller at once has a session of its own.
@@ -156,6 +270,8 @@ fn look(model: &mut Model, frame: &Frame, square: Square) -> Result<Vec<Face>, S
         let (right, bottom) = at(x + across / 2.0, y + down / 2.0);
         found.push(Face {
             bounds: [left, top, right, bottom],
+            right_eye: at(values[4], values[5]),
+            left_eye: at(values[6], values[7]),
             nose: at(values[8], values[9]),
             mouth: at(values[10], values[11]),
             sure,
@@ -224,6 +340,8 @@ fn one_each(mut found: Vec<Face>) -> Vec<Face> {
         };
         out.push(Face {
             bounds: std::array::from_fn(|i| mean(&|face| face.bounds[i])),
+            right_eye: (mean(&|f| f.right_eye.0), mean(&|f| f.right_eye.1)),
+            left_eye: (mean(&|f| f.left_eye.0), mean(&|f| f.left_eye.1)),
             mouth: (mean(&|f| f.mouth.0), mean(&|f| f.mouth.1)),
             nose: (mean(&|f| f.nose.0), mean(&|f| f.nose.1)),
             sure: first.sure,
@@ -256,6 +374,8 @@ mod tests {
     fn face(left: f32, top: f32, side: f32, sure: f32) -> Face {
         Face {
             bounds: [left, top, left + side, top + side],
+            right_eye: (left + 0.32 * side, top + 0.38 * side),
+            left_eye: (left + 0.68 * side, top + 0.38 * side),
             mouth: (left + side / 2.0, top + 0.8 * side),
             nose: (left + side / 2.0, top + 0.5 * side),
             sure,
@@ -324,7 +444,39 @@ mod tests {
             assert!((middle.0 - x).abs() < 6.0, "{w}x{h}: {middle:?}");
             assert!((middle.1 - y).abs() < 12.0, "{w}x{h}: {middle:?}");
             assert!(found[0].mouth.1 > found[0].nose.1, "{found:?}");
+            assert!(
+                found[0].right_eye.1 < found[0].nose.1 && found[0].left_eye.1 < found[0].nose.1,
+                "eyes should sit above nose: {found:?}"
+            );
+            assert!(
+                found[0].eye_distance() > 0.01,
+                "eyes should be separated: {found:?}"
+            );
         }
+    }
+
+    #[test]
+    fn face_smoother_damps_jitter_and_holds_brief_misses() {
+        let mut smoother = FaceSmoother::new();
+        let f0 = face(0.40, 0.25, 0.20, 0.95);
+        let out0 = smoother.update(&[f0]);
+        assert_eq!(out0.len(), 1);
+        assert!((out0[0].right_eye.0 - f0.right_eye.0).abs() < 1e-6);
+
+        // Small jitter should be strongly damped (not jump full step).
+        let jittered = face(0.406, 0.252, 0.20, 0.95);
+        let out1 = smoother.update(&[jittered]);
+        let delta = (out1[0].bounds[0] - f0.bounds[0]).abs();
+        assert!(delta < 0.003, "jitter should be heavily damped, got delta={delta}");
+
+        // Brief occlusion holds smoothly instead of flickering off.
+        let held = smoother.update(&[]);
+        assert_eq!(held.len(), 1);
+        // After > 6 missed frames, the track drops cleanly.
+        for _ in 0..6 {
+            let _ = smoother.update(&[]);
+        }
+        assert!(smoother.update(&[]).is_empty());
     }
 
     #[test]

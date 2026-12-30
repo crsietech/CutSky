@@ -1,0 +1,18 @@
+[[probe]]
+name = "minimum amount unchanged"
+at = "min"
+input = [0.25, 0.25, 0.25, 1]
+expect = [0.25, 0.25, 0.25, 1]
+
+[[probe]]
+name = "preserves alpha"
+input = [0.25, 0.25, 0.25, 0.5]
+tolerance = 0.2
+expect = [0.25, 0.25, 0.25, 0.5]
+
+[[probe]]
+name = "max amount preserves alpha"
+at = "max"
+input = [0.25, 0.25, 0.25, 0.5]
+tolerance = 0.35
+expect = [0.25, 0.25, 0.25, 0.5]

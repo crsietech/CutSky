@@ -121,6 +121,13 @@ pub struct Clip {
     /// one is drawn at one of its pixels to one of the frame's, centred on
     /// the clip's centre, where any other is fitted inside the frame.
     pub overscan: f64,
+    /// Anchor point pivot relative to the item's center (`-0.5..=0.5`,
+    /// default `[0.0, 0.0]`). Scaling and rotation pivot around this point.
+    pub anchor: [f64; 2],
+    /// When `Some(dur)` with `dur > 0`, source playback wraps modulo `dur`
+    /// so animated GIF/WebP/APNG/Lottie/MOV stickers loop seamlessly across
+    /// trims, scrubs, pauses, and speed changes.
+    pub loop_duration: Option<Rational>,
 }
 
 /// How a layer's colour meets what is beneath it.
@@ -268,6 +275,8 @@ impl Clip {
             hold: false,
             masks: Vec::new(),
             overscan: 1.0,
+            anchor: [0.0, 0.0],
+            loop_duration: None,
         }
     }
 
@@ -290,7 +299,7 @@ impl Clip {
             Some(animation) => animation.transform_at(self.transform, self.fraction_at(time)),
             None => self.transform,
         };
-        match self.pose_at(time) {
+        let mut out = match self.pose_at(time) {
             Some(pose) => Transform {
                 scale: (keyed.scale * pose.scale).max(0.001),
                 offset_x: keyed.offset_x + pose.dx,
@@ -300,7 +309,19 @@ impl Clip {
                 stretch_y: keyed.stretch_y * pose.stretch_y.max(0.001),
             },
             None => keyed,
+        };
+        let [ax, ay] = self.anchor;
+        if ax.abs() > 1e-6 || ay.abs() > 1e-6 {
+            let rad = out.rotation.to_radians();
+            let (sin_r, cos_r) = rad.sin_cos();
+            let sx = ax * out.scale * out.stretch_x;
+            let sy = ay * out.scale * out.stretch_y;
+            let rx = sx * cos_r - sy * sin_r;
+            let ry = sx * sin_r + sy * cos_r;
+            out.offset_x += ax - rx;
+            out.offset_y += ay - ry;
         }
+        out
     }
 
     /// Where the clip's moves have it at `time`; None for a clip with none.
@@ -388,7 +409,16 @@ impl Clip {
             }
             None => (time - self.start) * self.speed,
         };
-        Some(self.source_start + forward)
+        let src = self.source_start + forward;
+        if let Some(lp) = self.loop_duration
+            && !lp.is_zero()
+            && lp.as_f64() > 0.0
+        {
+            let span = lp.as_f64();
+            let wrapped = src.as_f64().rem_euclid(span);
+            return Some(Rational::approximate(wrapped).unwrap_or(Rational::ZERO));
+        }
+        Some(src)
     }
 
     /// How much of the source this clip consumes: `duration * speed`, or the
@@ -402,10 +432,10 @@ impl Clip {
     }
 
     /// Whether a decoder can be paced at one rate for this clip: false when
-    /// the speed changes over it, or when it holds one frame, in which case
-    /// every frame has to be sought by its own source time.
+    /// the speed changes over it, when it holds one frame, or when it loops
+    /// animated media across its duration.
     pub fn is_paced(&self) -> bool {
-        self.retime.is_none() && !self.hold
+        self.retime.is_none() && !self.hold && self.loop_duration.is_none()
     }
 }
 
@@ -813,5 +843,24 @@ mod tests {
         );
         assert_eq!(orphan, None);
         assert_eq!(timeline.clip_count(), 0);
+    }
+
+    #[test]
+    fn anchor_pivot_shifts_center_on_scale_and_rotation() {
+        let mut clip = Clip::new(MediaRef::new("sticker.png"), seconds(0), seconds(4));
+        clip.anchor = [0.0, 0.5];
+        clip.transform.scale = 2.0;
+        let t = clip.transform_at(seconds(1));
+        assert!((t.offset_y - (-0.5)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn loop_duration_wraps_animated_stickers_at_any_speed() {
+        let mut clip = Clip::new(MediaRef::new("anim.mov"), seconds(0), seconds(6));
+        clip.speed = Rational::from_int(2);
+        clip.loop_duration = Some(seconds(2));
+        // At timeline t=1.5s, 2x speed -> 3.0s mod 2.0s = 1.0s
+        let src = clip.source_time_at(Rational::new(3, 2)).unwrap();
+        assert!((src.as_f64() - 1.0).abs() < 1e-6);
     }
 }

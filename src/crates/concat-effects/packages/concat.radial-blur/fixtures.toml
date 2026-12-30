@@ -1,0 +1,16 @@
+[[probe]]
+name = "uniform colour preserved"
+input = [0.25, 0.5, 0.75, 1]
+expect = [0.25, 0.5, 0.75, 1]
+
+[[probe]]
+name = "minimum unchanged"
+at = "min"
+input = [0.25, 0.5, 0.75, 0.5]
+expect = [0.25, 0.5, 0.75, 0.5]
+
+[[probe]]
+name = "max strength uniform preserved"
+at = "max"
+input = [0.25, 0.5, 0.75, 1]
+expect = [0.25, 0.5, 0.75, 1]

@@ -1,0 +1,39 @@
+# Scrapbook highlighter note: dark marker ink on warm yellow paper with
+# crimson emphasis on the active word.
+format = 1
+
+[caption]
+id = "concat.marker-note"
+name_key = "captionStyle.markerNote"
+[caption.names]
+en = "Marker Note"
+
+[caption.samples]
+en = "Pinned right\nin your notes"
+fr = "Épinglé dans\nvos notes"
+ja = "メモに貼った\n手書き風"
+ur = "آپ کے نوٹس میں\nنشان زدہ"
+"zh-Hans" = "贴在笔记上的\n手写便签"
+
+[layout]
+chars_per_line = 26
+lines = 1
+words_per_line = 4
+max_seconds = 3.2
+
+[look]
+font_family = "Permanent Marker"
+font_weight = 400
+size = 1.08
+color = "#141414"
+shadow = false
+plate = "#fff3a1"
+plate_radius = 0.25
+
+[words.spoken]
+color = "#d90429"
+scale = 1.08
+
+[motion]
+kind = "bounce"
+seconds = 0.18

@@ -46,7 +46,13 @@ export global CaptionStyles {
     in property <[CaptionStyleCard]> cards;
     /// The id of the style picked.
     in property <string> picked-id;
+    /// Filter tab: 0 All, 1 Lyrics, 2 Trending, 3 Gaming, 4 Aesthetic, 5 Classic, 6 Custom.
+    in-out property <int> category-index: 0;
+    /// Live search query across template names, ids, and categories.
+    in-out property <string> search-query: "";
     callback picked(id: string);
+    callback category-changed(index: int);
+    callback search-changed(query: string);
 }
 
 /// A caption style's card: its picture, its name under it, and an accent
@@ -62,7 +68,7 @@ component CaptionStyleTile inherits Rectangle {
     // Pointed at, the card says its line: a word each beat, each word
     // coming in as the style brings it, from the first word again after
     // the last.
-    property <bool> playing: touch.has-hover && root.card.frames.length > 0;
+    property <bool> playing: (touch.has-hover || (root.picked && CaptionStyles.category-index == 1)) && root.card.frames.length > 0;
     property <int> step;
     property <duration> since;
     changed playing => {
@@ -86,17 +92,36 @@ component CaptionStyleTile inherits Rectangle {
     pure function ease-out(x: float) -> float { return 1 - (1 - x) * (1 - x); }
     pure function ease-in(x: float) -> float { return x * x; }
     pure function ease(x: float) -> float { return x * x * (3 - 2 * x); }
-    property <float> grow: root.card.motion != "pop" ? 1
-        : root.p < 0.6 ? 0.7 + 0.38 * root.ease-out(root.p / 0.6)
-        : 1.08 - 0.08 * root.ease((root.p - 0.6) / 0.4);
+    property <string> m: root.card.motion;
+    property <float> grow: root.m == "pop"
+        ? (root.p < 0.6 ? 0.7 + 0.38 * root.ease-out(root.p / 0.6) : 1.08 - 0.08 * root.ease((root.p - 0.6) / 0.4))
+        : root.m == "elastic"
+        ? (root.p < 0.42 ? 0.55 + 0.63 * root.ease-out(root.p / 0.42)
+            : root.p < 0.72 ? 1.18 - 0.24 * root.ease((root.p - 0.42) / 0.30)
+            : 0.94 + 0.06 * root.ease((root.p - 0.72) / 0.28))
+        : root.m == "scale-zoom" ? 1.35 - 0.35 * root.ease-out(root.p)
+        : root.m == "blur-reveal" ? 1.14 - 0.14 * root.ease-out(root.p)
+        : root.m == "glow-pulse" ? (root.p < 0.45 ? 1.0 + 0.10 * root.ease-out(root.p / 0.45) : 1.10 - 0.10 * root.ease-in((root.p - 0.45) / 0.55))
+        : root.m == "rotate" ? 0.86 + 0.14 * root.ease-out(root.p)
+        : root.m == "color-fill" ? 0.92 + 0.08 * root.ease-out(root.p)
+        : 1;
+    /// Horizontal slide/shake offset as a fraction of card width.
+    property <float> slide-x: root.m == "slide" ? -0.08 * (1 - root.ease-out(root.p))
+        : root.m == "shake" ? 0.015 * Math.sin(root.p * 3.14159265 * 6rad) * (1 - root.p)
+        : 0;
     /// The word's drop, in word heights, down.
-    property <float> drop: root.card.motion == "bounce"
+    property <float> drop: root.m == "bounce"
         ? (root.p < 0.5 ? -0.45 * (1 - root.ease-in(root.p / 0.5))
             : root.p < 0.75 ? -0.135 * root.ease-out((root.p - 0.5) / 0.25)
             : -0.135 * (1 - root.ease-in((root.p - 0.75) / 0.25)))
-        : root.card.motion == "rise" ? 0.35 * (1 - root.ease-out(root.p))
+        : root.m == "rise" ? 0.35 * (1 - root.ease-out(root.p))
+        : root.m == "letter-by-letter" ? 0.16 * (1 - root.ease-out(root.p))
         : 0;
-    property <float> shown: root.card.motion == "rise" || root.card.motion == "fade" ? root.ease-out(root.p) : 1;
+    property <float> shown: root.m == "rise" || root.m == "fade" || root.m == "slide" || root.m == "scale-zoom" || root.m == "blur-reveal" || root.m == "letter-by-letter" ? root.ease-out(root.p)
+        : root.m == "typewriter" ? (root.p >= 0.08 ? 1 : 0)
+        : root.m == "glow-pulse" ? 0.72 + 0.28 * root.ease-out(Math.min(1, root.p * 2))
+        : root.m == "color-fill" ? 0.55 + 0.45 * root.ease-out(Math.min(1, root.p * 2.5))
+        : 1;
 
     frame := Rectangle {
         y: 0;
@@ -117,7 +142,7 @@ component CaptionStyleTile inherits Rectangle {
         if root.playing && root.now.moving: Image {
             property <length> cx: (root.now.fx + root.now.fw / 2) * parent.width;
             property <length> cy: (root.now.fy + root.now.fh / 2) * parent.height;
-            x: self.cx * (1 - root.grow);
+            x: self.cx * (1 - root.grow) + root.slide-x * parent.width;
             y: self.cy * (1 - root.grow) + root.drop * root.now.fh * parent.height;
             width: parent.width * root.grow;
             height: parent.height * root.grow;
@@ -153,21 +178,56 @@ component CaptionStyleTile inherits Rectangle {
     }
 }
 
-/// The caption styles as a grid of their cards, as many to a row as fit
-/// at a readable size.
+/// The caption styles as a searchable, categorized grid of animated cards.
 export component CaptionStyleGrid inherits Rectangle {
     property <length> gap: 10px;
+    property <length> search-h: 30px;
+    property <length> bar-h: 68px;
     property <int> columns: Math.max(2, Math.floor((self.width + self.gap) / (104px + self.gap)));
     property <length> tile-w: (self.width - (self.columns - 1) * self.gap) / self.columns;
     property <length> tile-h: self.tile-w * 9 / 16 + 24px;
     property <int> rows: Math.ceil(CaptionStyles.cards.length / self.columns);
 
     horizontal-stretch: 1;
-    height: self.rows * (self.tile-h + self.gap) - self.gap;
+    height: self.bar-h + Math.max(0px, self.rows * (self.tile-h + self.gap) - self.gap);
+
+    Field {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 26px;
+        value: CaptionStyles.search-query;
+        placeholder: I18n.t("captions.searchStyles");
+        edited(value) => {
+            CaptionStyles.search-query = value;
+            CaptionStyles.search-changed(value);
+        }
+    }
+
+    SegmentedControl {
+        x: 0;
+        y: root.search-h + 2px;
+        width: root.width;
+        height: 26px;
+        options: [
+            I18n.t("captions.filterAll"),
+            I18n.t("captions.filterLyrics"),
+            I18n.t("captions.filterTrending"),
+            I18n.t("captions.filterGaming"),
+            I18n.t("captions.filterAesthetic"),
+            I18n.t("captions.filterClassic"),
+            I18n.t("captions.filterCustom"),
+        ];
+        current: CaptionStyles.category-index;
+        changed(index) => {
+            CaptionStyles.category-index = index;
+            CaptionStyles.category-changed(index);
+        }
+    }
 
     for card[index] in CaptionStyles.cards: CaptionStyleTile {
         x: Math.mod(index, root.columns) * (root.tile-w + root.gap);
-        y: Math.floor(index / root.columns) * (root.tile-h + root.gap);
+        y: root.bar-h + Math.floor(index / root.columns) * (root.tile-h + root.gap);
         width: root.tile-w;
         card: card;
         picked: card.id == CaptionStyles.picked-id;
@@ -583,6 +643,21 @@ export component CaptionsForm inherits VerticalLayout {
             switched(on) => { root.voice-toggled(on); }
 
             DialogRow {
+                label: "Lyrics";
+                Button {
+                    label: CaptionStyles.picked-id == "concat.karaoke" ? "Karaoke selected" : "Use synced lyrics";
+                    clicked => {
+                        CaptionStyles.category-index = 1;
+                        CaptionStyles.category-changed(1);
+                        CaptionStyles.search-query = "";
+                        CaptionStyles.search-changed("");
+                        CaptionStyles.picked("concat.karaoke");
+                        root.split-changed(0);
+                    }
+                }
+            }
+
+            DialogRow {
                 label: I18n.t("common.audio");
                 Select {
                     options: root.data.sources;
@@ -634,7 +709,17 @@ export component CaptionsForm inherits VerticalLayout {
         // title; a script is cut by its sentences.
         if !root.data.running && root.from-voice: DialogSection {
             title: I18n.t("captions.wordsOnScreen");
-            choices: [I18n.t("captions.asTheStyle"), I18n.t("captions.splitShort"), I18n.t("captions.splitTwoLines"), I18n.t("captions.splitOneWord")];
+            choices: [
+                I18n.t("captions.asTheStyle"),
+                I18n.t("captions.splitShort"),
+                I18n.t("captions.splitTwoLines"),
+                I18n.t("captions.splitOneWord"),
+                I18n.t("captions.splitTwoWords"),
+                I18n.t("captions.splitThreeWords"),
+                I18n.t("captions.splitFourWords"),
+                I18n.t("captions.splitSixWords"),
+                I18n.t("captions.splitEightWords"),
+            ];
             choice: root.data.split;
             chose(index) => { root.split-changed(index); }
         }
@@ -735,7 +820,7 @@ export component CaptionsForm inherits VerticalLayout {
                 primary: true;
                 large: true;
                 glyph: Glyph.text-mark;
-                label: root.from-voice ? I18n.t("captions.generateCaptions") : I18n.t("captions.addCaptions");
+                label: root.from-voice ? (CaptionStyles.category-index == 1 ? "Generate lyrics" : I18n.t("captions.generateCaptions")) : I18n.t("captions.addCaptions");
                 enabled: root.from-voice ? root.data.ready && root.data.source >= 0 : root.draft != "";
                 clicked => { root.begin(); }
             }

@@ -784,13 +784,13 @@ mod terminate {
 /// nowhere. The log file is named so the reader has something to attach.
 /// https://github.com/jub0t/Concat/issues/135
 pub fn report_startup_failure(error: &str) {
-    let mut description = format!("Concat could not start.\n\n{error}");
+    let mut description = format!("CutSky could not start.\n\n{error}");
     if let Some(path) = concat_host::logs::current() {
         description.push_str(&format!("\n\nLog: {}", path.display()));
     }
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("Concat")
+        .set_title("CutSky")
         .set_description(description)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();
@@ -955,6 +955,15 @@ pub fn pick_files(title: &str, filter: Option<(&str, &[&str])>) -> Option<Vec<Pa
 /// Shows a written file in the platform's file manager.
 pub fn reveal(path: &str) -> Result<(), String> {
     opener::reveal(path).map_err(|error| error.to_string())
+}
+
+/// Opens a folder directly in the platform's file manager, creating it first
+/// if it does not exist yet so the user can inspect or clean up its contents.
+pub fn open_folder(path: &std::path::Path) -> Result<(), String> {
+    if !path.exists() {
+        std::fs::create_dir_all(path).map_err(|error| error.to_string())?;
+    }
+    opener::open(path).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

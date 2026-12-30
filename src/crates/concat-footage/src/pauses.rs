@@ -208,3 +208,50 @@ mod tests {
         );
     }
 }
+
+
+/// Scan only the visible source window. Use stereo energy so opposite-phase
+/// channels do not cancel. Keep 120 ms on each side of a spoken phrase.
+pub fn quiet_sections(path: &std::path::Path, from: f64, to: f64, report: &mut dyn FnMut(f32)) -> Result<Vec<(f64,f64)>,String> {
+    use concat_media::samples::{AudioDecoder,AudioOptions,SampleFormat};
+    let duration = to-from;
+    if duration <= 0.0 { return Ok(vec![]); }
+    let mut decoder=AudioDecoder::open(path,&AudioOptions{
+        start:Some(from),duration:Some(duration),channels:2,rate:16000,
+        format:SampleFormat::F32,..Default::default()
+    }).map_err(|e|e.to_string())?;
+    let mut energy=0.0f64;
+    let mut count=0usize;
+    let mut levels=Vec::new();
+    while let Some(chunk)=decoder.next_f32().map_err(|e|e.to_string())? {
+        for sample in chunk {
+            energy+=f64::from(sample).powi(2);
+            count+=1;
+            if count == 640 {
+                levels.push((energy/640.0).sqrt());
+                count=0;
+                energy=0.0;
+            }
+        }
+        report((levels.len() as f64*0.02/duration).min(0.99) as f32);
+    }
+    if levels.is_empty() {return Err("No audio samples found in this clip.".into());}
+    let mut cuts=Vec::new();
+    let mut start=0;
+    let mut audible=0;
+    for (i,&rms) in levels.iter().enumerate() {
+        if rms >= 0.00794 {
+            if i-start >= 25 {
+                cuts.push((from+start as f64*0.02+if start==0 {0.0}else{0.12}, from+i as f64*0.02-0.12));
+            }
+            start=i+1;
+            audible+=1;
+        }
+    }
+    if audible < 5 {return Ok(vec![]);}
+    if levels.len()-start >= 25 {
+        cuts.push((from+start as f64*0.02+0.12, (from+levels.len() as f64*0.02).min(to)));
+    }
+    report(1.0);
+    Ok(cuts)
+}

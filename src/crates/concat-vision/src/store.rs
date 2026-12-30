@@ -41,7 +41,7 @@ const CACHED: usize = 300;
 /// and one asked to keep the object never read each other's answer.
 pub fn mask_dir(project: &Path, media_path: &str, subject: &Subject) -> PathBuf {
     project.join("cache").join("masks").join(format!(
-        "{:016x}-{}",
+        "v2-{:016x}-{}",
         fnv1a(media_path.as_bytes()),
         subject_key(subject)
     ))
@@ -189,9 +189,8 @@ impl MaskStore {
 
     /// The mask to cut with at `seconds`: the model's, with the cutout's
     /// strokes painted on when it is custom, and softened by its feather.
-    /// `None` when the instant has no mask yet, and also when the model
-    /// found nothing there and no stroke says otherwise: a picture with
-    /// no subject shows as shot rather than vanishing.
+    /// A still with no detection keeps the original picture. In video an
+    /// empty mask must stay transparent when the subject leaves the frame.
     /// `aspect` is the source's width over its height, for round brushes.
     pub fn resolved(&self, seconds: f64, cutout: &Cutout, aspect: f32) -> Option<Arc<Mask>> {
         let millis = self.nearest_millis(seconds)?;
@@ -227,7 +226,7 @@ impl MaskStore {
         }
         let auto = load(&file)?;
         let corrected = cutout.mode == CutoutMode::Custom && !cutout.strokes.is_empty();
-        if !corrected && auto.is_blank() {
+        if !corrected && self.times.len() == 1 && auto.is_blank() {
             return None;
         }
         let painted = match cutout.mode {
@@ -243,7 +242,7 @@ impl MaskStore {
             _ => (*auto).clone(),
         };
         let radius = cutout.feather as f32 * painted.width() as f32;
-        let mask = Arc::new(painted.blurred(radius));
+        let mask = Arc::new(painted.feather_inside(radius));
         if let Ok(mut cache) = resolved_cache().lock() {
             cache.put(key, Arc::clone(&mask));
         }
@@ -253,12 +252,18 @@ impl MaskStore {
     /// The source instants between `from` and `to` seconds, on the analysis
     /// grid, that have no mask yet. Empty when the range is covered.
     pub fn missing(&self, from: f64, to: f64) -> Vec<u64> {
-        let step = 1000 / u64::from(MASK_RATE);
+        self.missing_at_rate(from, to, MASK_RATE)
+    }
+
+    /// Missing instants on the given grid. A clip ends immediately before
+    /// its out-point, which might be the first non-decodable instant.
+    pub fn missing_at_rate(&self, from: f64, to: f64, rate: u32) -> Vec<u64> {
+        let step = 1000 / u64::from(rate.clamp(1, 1000));
         let first = ((from.max(0.0) * 1000.0) as u64) / step * step;
         let last = (to.max(from).max(0.0) * 1000.0).ceil() as u64;
         let mut out = Vec::new();
         let mut at = first;
-        while at <= last {
+        while at < last {
             let index = self.times.partition_point(|&t| t < at);
             let hit = self.times.get(index).copied().is_some_and(|t| t == at);
             if !hit {
@@ -281,7 +286,10 @@ impl MaskStore {
             self.times.insert(index, millis);
         }
         if let Ok(mut cache) = mask_cache().lock() {
-            cache.put(file, Arc::new(mask.clone()));
+            cache.put(file.clone(), Arc::new(mask.clone()));
+        }
+        if let Ok(mut cache) = resolved_cache().lock() {
+            cache.retain(|key| key.file != file);
         }
         Ok(())
     }
@@ -470,6 +478,19 @@ mod tests {
         assert_eq!(reopened.missing(0.0, 0.2), Vec::<u64>::new());
         assert_eq!(reopened.missing(0.0, 0.45), vec![300, 400]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_video_without_a_subject_does_not_flash_the_source() {
+        let dir = scratch("video-gap");
+        let mut store = MaskStore::open(&dir);
+        assert_eq!(store.missing_at_rate(0.0, 0.2, 20), vec![0, 50, 100, 150]);
+        store.put(0, &Mask::filled(8, 8, 255)).unwrap();
+        store.put(50, &Mask::filled(8, 8, 0)).unwrap();
+        assert!(store.resolved(0.05, &auto(), 1.0).unwrap().is_blank());
+        store.put(50, &Mask::filled(8, 8, 210)).unwrap();
+        assert_eq!(store.resolved(0.05, &auto(), 1.0).unwrap().at(4, 4), 210);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

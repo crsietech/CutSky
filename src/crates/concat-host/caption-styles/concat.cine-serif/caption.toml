@@ -1,0 +1,41 @@
+# Warm editorial cinema caption in high-contrast Abril Fatface: champagne
+# gold resting tone lifting to pure white on the spoken word.
+format = 1
+
+[caption]
+id = "concat.cine-serif"
+name_key = "captionStyle.cineSerif"
+[caption.names]
+en = "Cinema Serif"
+
+[caption.samples]
+en = "Every frame\ntells a story"
+fr = "Chaque plan\nraconte une histoire"
+ja = "一コマごとに\n物語が宿る"
+ur = "ہر فریم\nایک کہانی سناتا ہے"
+"zh-Hans" = "每一帧画面\n都在讲故事"
+
+[layout]
+chars_per_line = 34
+lines = 2
+max_seconds = 5.0
+
+[look]
+font_family = "Abril Fatface"
+font_weight = 400
+size = 0.96
+color = "#f7e6c4"
+outline = "#000000"
+outline_width = 0.003
+shadow = true
+line_height = 1.24
+
+[words.spoken]
+color = "#ffffff"
+
+[words.other_line]
+opacity = 0.6
+
+[motion]
+kind = "fade"
+seconds = 0.25

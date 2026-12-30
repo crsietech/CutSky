@@ -22,6 +22,7 @@ ureq = "2"
 # Chatterbox: driven through ONNX Runtime directly, with its GPT-2 tokenizer read by the tokenizers crate - the
 # pure-Rust regex backend, so no C library rides along. Behind `chatterbox`,
 # which the desktop app turns on: a gigabyte of model is not for a phone.
+half = { version = "2", optional = true }
 ort = { workspace = true, optional = true }
 # Where ONNX Runtime is made ready, the one place for the cutout's models
 # and these: on an Intel Mac it is loaded at first use, and not at all on a
@@ -77,6 +78,11 @@ chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
 # SentencePiece vocabulary read by the tokenizers crate. A few hundred
 # megabytes a language, quick on any CPU; see pocket.rs.
 pocket = ["dep:concat-infer", "dep:concat-vision", "dep:tokenizers"]
+# Massively multilingual TTS (600+ languages) with zero-shot cloning:
+# OmniVoice bidirectional 4-bit ONNX export; see omnivoice.rs.
+omnivoice = ["dep:ort", "dep:half", "ort/half", "dep:concat-infer", "dep:concat-vision", "dep:tokenizers"]
+# Lightweight Piper Telugu VITS TTS with pure-Rust Telugu G2P (no espeak-ng).
+piper_te = ["dep:ort", "dep:concat-infer", "dep:concat-vision"]
 # Voice isolation: DeepFilterNet 3, carried in the app, run on ONNX Runtime's
 # CPU provider on every platform. See isolate.rs.
 isolate = ["dep:concat-vision", "dep:realfft"]

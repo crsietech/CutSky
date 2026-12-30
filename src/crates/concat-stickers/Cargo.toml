@@ -1,0 +1,25 @@
+[package]
+name = "concat-stickers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Professional sticker library, procedural animation engine, AI sticker generation, custom sticker maker, pack management, and smart sticker suggestions."
+
+[dependencies]
+concat-core.workspace = true
+concat-media.workspace = true
+concat-host.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+resvg = "0.48"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+gif = "0.14"
+ureq = "2"
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+
+[lints]
+workspace = true

@@ -119,6 +119,115 @@ pub fn request_for(
     }
 }
 
+/// Like [`request_for`], for a chosen subset of the showing sequence's
+/// items (`only`): the selected clips alone, shifted so the earliest
+/// starts at zero while keeping the timeline's frame grid and effect clock
+/// via `effect_time_offset`, and padded up to whole frames so the end of
+/// the selection is never clipped short.
+///
+/// The lane's hide and mute are not baked in — each selected clip renders
+/// visibly with its own mute — and `resume` is `None` so a subset export
+/// never collides with a full timeline's parts cache.
+pub fn request_for_selection(
+    project: &concat_doc::Document<concat_doc::model::Model>,
+    project_dir: &std::path::Path,
+    spec: &ExportSpec,
+    titles: Vec<(concat_doc::model::ItemId, ExportClip)>,
+    only: &[concat_doc::model::ItemId],
+) -> ExportRequest {
+    let showing = project.view.showing;
+    let frame = showing
+        .and_then(|sequence| project.sequences.get(sequence))
+        .map_or_else(concat_doc::model::Frame::hd, |sequence| {
+            sequence.frame.clone()
+        });
+    let mut clips = Vec::new();
+    let mut origin = 0.0;
+    if let Some(sequence) = showing {
+        let lanes: Vec<_> = project.lanes.index().of(sequence).map(|(id, _)| id).collect();
+        let selected: Vec<_> = only
+            .iter()
+            .filter_map(|id| {
+                let item = project.items.get(*id)?;
+                lanes.contains(&item.lane).then_some((*id, item))
+            })
+            .collect();
+        if let Some(from) = selected.iter().map(|(_, item)| item.start).min() {
+            origin = from.display_seconds();
+            // Pair each flattened clip with the item it came from so a
+            // clip's own mute is preserved while lane hide/mute are not
+            // baked into an explicit clip export.
+            for (id, item) in &selected {
+                let single = [*id];
+                let flattened = concat_export::flatten::clips_of(
+                    project,
+                    sequence,
+                    Some(&single),
+                    Some(project_dir),
+                );
+                for mut clip in flattened {
+                    clip.start -= origin;
+                    clip.hidden = false;
+                    clip.muted = item.sound.muted;
+                    clips.push(clip);
+                }
+            }
+            // Keep only painted title/shape clips that belong to `only`.
+            for (id, mut clip) in titles {
+                if only.contains(&id) {
+                    clip.start -= origin;
+                    clip.hidden = false;
+                    clips.push(clip);
+                }
+            }
+            // Pad up to the next whole frame so the exported file reaches
+            // the end of the selection regardless of tick alignment.
+            if let Some(to) = selected.iter().map(|(_, item)| item.start + item.len).max() {
+                let ticks = i128::from((to - from).get());
+                let num = i128::from(frame.rate.num());
+                let den = i128::from(frame.rate.den()).max(1);
+                let (covered, per_frame) = (
+                    ticks * num,
+                    i128::from(concat_doc::TICKS_PER_SECOND) * den,
+                );
+                if covered > 0 && covered % per_frame != 0 {
+                    let frames = covered / per_frame + 1;
+                    let padded = (frames * den) as f64 / num as f64;
+                    let top = clips.iter().map(|clip| clip.track + 1).max().unwrap_or(0);
+                    clips.push(ExportClip {
+                        hidden: true,
+                        muted: true,
+                        volume: 0.0,
+                        has_audio: Some(false),
+                        ..ExportClip::blank(concat_export::ClipKind::Layer, 0.0, padded, top)
+                    });
+                }
+            }
+        }
+    }
+    let canvas = frame.canvas;
+    ExportRequest {
+        output: spec.output.clone(),
+        width: frame.width.get(),
+        height: frame.height.get(),
+        rate_num: i64::from(frame.rate.num()),
+        rate_den: i64::from(frame.rate.den()),
+        crf: spec.crf,
+        preset: spec.preset.clone(),
+        codec: spec.codec,
+        ten_bit: spec.ten_bit,
+        rate_mode: spec.rate_mode,
+        bitrate_kbps: spec.bitrate_kbps,
+        color_range: spec.color_range,
+        color_space: concat_export::ColorSpace::of(&frame.color),
+        hdr: spec.hdr,
+        canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
+        clips,
+        effect_time_offset: origin,
+        resume: None,
+    }
+}
+
 /// What the edit is, so an export of it that stops is taken up where it
 /// stopped (see `concat_export::parts`): the project as it would be saved,
 /// and every file its clips read by size and time of change, so a file
@@ -247,5 +356,75 @@ impl Exporter {
     /// Whether an export is running.
     pub fn is_busy(&self) -> bool {
         self.slot.is_busy()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concat_doc::commands::Command;
+    use concat_doc::model::{ItemId, LaneId};
+
+    use super::{ExportSpec, request_for_selection};
+    use crate::test_doc::{Doc, at, video};
+
+    fn place(doc: &mut Doc, media: concat_doc::model::MediaId, lane: LaneId, start: f64) -> ItemId {
+        doc.item(Command::AddClip {
+            media,
+            lane,
+            start: at(start),
+            ripple: false,
+        })
+    }
+
+    #[test]
+    fn selection_export_shifts_to_zero_and_keeps_only_picked_clips() {
+        let mut doc = Doc::new();
+        let sequence = doc.model().view.showing.expect("a timeline");
+        let lane = doc
+            .model()
+            .lanes
+            .index()
+            .of(sequence)
+            .next()
+            .expect("a lane")
+            .0;
+        let clip_media = doc.media(video("/clip.mp4", 2.0));
+        let _ignored = place(&mut doc, clip_media, lane, 0.0);
+        let first = place(&mut doc, clip_media, lane, 3.0);
+        let second = place(&mut doc, clip_media, lane, 7.0);
+        let spec = ExportSpec {
+            output: "out.mp4".into(),
+            ..Default::default()
+        };
+        let mut title_selected = concat_export::ExportClip::blank(
+            concat_export::ClipKind::Image,
+            4.0,
+            1.0,
+            1,
+        );
+        title_selected.path = "title-selected.png".into();
+        let mut title_ignored = concat_export::ExportClip::blank(
+            concat_export::ClipKind::Image,
+            1.0,
+            1.0,
+            1,
+        );
+        title_ignored.path = "title-ignored.png".into();
+
+        let req = request_for_selection(
+            &doc.0,
+            std::path::Path::new("."),
+            &spec,
+            vec![(first, title_selected), (_ignored, title_ignored)],
+            &[first, second],
+        );
+
+        assert!(req.resume.is_none(), "selection exports do not share parts cache");
+        assert!((req.effect_time_offset - 3.0).abs() < 1e-6);
+        assert_eq!(req.clips.len(), 3, "two picked clips + one picked title");
+        assert!((req.clips[0].start - 0.0).abs() < 1e-6);
+        assert!((req.clips[1].start - 4.0).abs() < 1e-6);
+        assert!((req.clips[2].start - 1.0).abs() < 1e-6);
+        assert_eq!(req.clips[2].path, "title-selected.png");
     }
 }

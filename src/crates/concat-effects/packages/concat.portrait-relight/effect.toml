@@ -1,0 +1,60 @@
+format = 2
+
+[effect]
+id = "concat.portrait-relight"
+name = "Portrait Relight"
+version = 2
+kind = "effect"
+category = "Adjust"
+order = 46
+intensity = "strength"
+aliases = ["portrait-relight", "relight", "softbox"]
+description = "Directional studio softbox key light, warm/cool balance, rim glow simulation, and shadow recovery."
+
+[[param]]
+key = "strength"
+label = "Strength"
+min = 0
+max = 100
+default = 45
+step = 1
+unit = "%"
+
+[[param]]
+key = "direction"
+label = "Direction"
+min = -100
+max = 100
+default = 30
+step = 1
+unit = "%"
+
+[[param]]
+key = "warmth"
+label = "Warmth"
+min = -100
+max = 100
+default = 15
+step = 1
+unit = "%"
+
+[[param]]
+key = "rim"
+label = "Rim Light"
+min = 0
+max = 100
+default = 25
+step = 1
+unit = "%"
+
+[[param]]
+key = "shadows"
+label = "Shadow Lift"
+min = 0
+max = 100
+default = 20
+step = 1
+unit = "%"
+
+[wgsl]
+entry = "effect.wgsl"

@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-scanline"
+name_key = "captionStyle.lyricScanline"
+[caption.names]
+en = "Scanline"
+[caption.samples]
+en = "Hold on\nto this\nmoment"
+fr = "Garde\ncet instant"
+ja = "この瞬間を\n忘れないで"
+ur = "یہ لمحہ\nتھام لو"
+zh-Hans = "留住\n这一刻"
+
+[layout]
+chars_per_line = 16
+lines = 3
+words_per_line = 2
+max_seconds = 5.36
+
+[look]
+font_family = "Segoe UI"
+font_weight = 600
+case = "original"
+size = 0.96
+color = "#eceeff"
+line_height = 1.28
+shadow = true
+
+[words.upcoming]
+opacity = 0.52
+[words.spoken]
+color = "#ffffff"
+scale = 1.04
+[words.said]
+color = "#eceeff"
+opacity = 0.65
+[words.other_line]
+opacity = 0.76
+[motion]
+kind = "color-fill"
+seconds = 0.16

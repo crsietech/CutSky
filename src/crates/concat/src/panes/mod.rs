@@ -19,6 +19,7 @@ pub mod captions;
 pub mod export;
 pub mod media_bin;
 pub mod monitor;
+pub mod motion;
 pub mod pace;
 pub mod project;
 pub mod relink;
@@ -27,6 +28,7 @@ pub mod settings;
 pub mod sounds;
 pub mod speech;
 pub mod start;
+pub mod stickers;
 pub mod timeline;
 pub mod transcript;
 pub mod voiceover;
@@ -60,6 +62,10 @@ pub enum Msg {
     Sounds(sounds::SoundsMsg),
     /// To the library's Transcript page.
     Transcript(transcript::TranscriptMsg),
+    /// To the library's Motion Graphics Studio page (Remotion & HyperFrames).
+    Motion(motion::MotionMsg),
+    /// To the library's AI Sticker Studio page.
+    Stickers(stickers::StickersMsg),
     /// To the account: who is signed in to the Hub.
     Account(account::AccountMsg),
 }
@@ -98,6 +104,13 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         | Msg::Speech(SpeechMsg::Progress(_))
         // It says what it found and what it cut itself.
         | Msg::Transcript(_)
+        | Msg::Motion(motion::MotionMsg::ToolsChecked { .. })
+        | Msg::Stickers(
+            stickers::StickersMsg::AiProgress(..)
+            | stickers::StickersMsg::HoverChanged(..)
+            | stickers::StickersMsg::HoverFramesReady(..)
+            | stickers::StickersMsg::RemoteThumbLoaded(..),
+        )
         | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. }) => {
             return None;
         }

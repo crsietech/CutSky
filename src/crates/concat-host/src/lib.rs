@@ -21,6 +21,7 @@
 
 pub mod account;
 pub mod awake;
+pub mod beauty_studio;
 pub mod brush;
 pub mod capcut;
 pub mod caption_styles;
@@ -37,11 +38,15 @@ mod earlier_project_tests;
 pub mod enhance;
 pub mod export;
 pub mod export_apart;
+pub mod face_filters;
+pub mod object_tools;
 pub mod gpu_hang;
+pub mod interchange;
 pub mod interrupt;
 pub mod jobs;
 pub mod lock;
 pub mod logs;
+pub mod lyrics;
 pub mod machine;
 pub mod media;
 pub mod memory;

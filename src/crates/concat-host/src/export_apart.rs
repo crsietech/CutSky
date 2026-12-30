@@ -73,6 +73,11 @@ pub struct Order {
     /// without every such effect and look the preview showed, and said
     /// nothing.
     pub packages: Vec<String>,
+    /// Optional clip ids (`ItemId` as text) when exporting a selected
+    /// subset of clips rather than the whole timeline. Empty exports the
+    /// entire showing sequence.
+    #[serde(default)]
+    pub only: Vec<String>,
 }
 
 /// An export's progress on the wire: [`Progress`] with its stage as text.
@@ -144,7 +149,14 @@ impl Order {
                 .filter(|package| package.folder.is_some())
                 .map(|package| package.id().to_owned())
                 .collect(),
+            only: Vec::new(),
         }
+    }
+
+    /// Limits this export order to the given timeline item ids.
+    pub fn with_only(mut self, only: Vec<String>) -> Order {
+        self.only = only;
+        self
     }
 
     /// The edit, read back.
@@ -266,8 +278,21 @@ fn render(
     let Some(titles) = titles.clips_unless(&document, order.width, order.height, cancel) else {
         return Err(Halt::Cancelled);
     };
-    let titles = titles.into_iter().map(|title| title.clip).collect();
-    let mut request = crate::export::request_for(&document, &order.project_dir, &spec, titles);
+    let mut request = if order.only.is_empty() {
+        let titles = titles.into_iter().map(|title| title.clip).collect();
+        crate::export::request_for(&document, &order.project_dir, &spec, titles)
+    } else {
+        let only: Vec<concat_doc::model::ItemId> = order
+            .only
+            .iter()
+            .filter_map(|id| id.parse().ok())
+            .collect();
+        let titles = titles
+            .into_iter()
+            .map(|title| (title.clip_id, title.clip))
+            .collect();
+        crate::export::request_for_selection(&document, &order.project_dir, &spec, titles, &only)
+    };
     request.width = order.width;
     request.height = order.height;
     request.rate_num = order.rate_num;
@@ -464,7 +489,8 @@ mod tests {
             1080,
             30,
             1,
-        );
+        )
+        .with_only(vec!["c1".into(), "c2".into()]);
         let line = serde_json::to_string(&order).expect("an order writes");
         assert!(!line.contains('\n'), "one line");
         let back: Order = serde_json::from_str(&line).expect("an order reads");
@@ -480,6 +506,7 @@ mod tests {
             (back.width, back.height, back.rate_num, back.rate_den),
             (1920, 1080, 30, 1)
         );
+        assert_eq!(back.only, vec!["c1".to_owned(), "c2".to_owned()]);
     }
 
     #[test]

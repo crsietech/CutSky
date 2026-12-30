@@ -1,0 +1,47 @@
+format = 1
+
+[caption]
+id = "concat.hormozi-bold"
+name_key = "captionStyle.hormoziBold"
+[caption.names]
+en = "Hormozi Bold"
+
+[caption.samples]
+en = "MAKE MORE\nIMPACT NOW"
+fr = "CRÉEZ PLUS\nD’IMPACT"
+ja = "今すぐ\n大きな成果を"
+ur = "ابھی مزید\nاثر پیدا کریں"
+"zh-Hans" = "立刻创造\n更大影响"
+
+[layout]
+chars_per_line = 20
+lines = 1
+words_per_line = 3
+max_seconds = 2.0
+
+[look]
+font_family = "Montserrat"
+font_weight = 900
+size = 1.22
+color = "#ffffff"
+case = "upper"
+outline = "#000000"
+outline_width = 0.01
+shadow = true
+
+[words.spoken]
+color = "#22c55e"
+scale = 1.16
+
+[words.keyword]
+color = "#facc15"
+
+[motion]
+kind = "pop"
+seconds = 0.16
+intensity = 1.2
+easing = "spring"
+
+[variety]
+spoken_colors = ["#22c55e", "#facc15", "#38bdf8"]
+order = "sequence"

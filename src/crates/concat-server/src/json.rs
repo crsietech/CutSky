@@ -299,11 +299,19 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
     let Some(outbox) = Outbox::start(writer, id) else {
         return;
     };
+    let events = outbox.clone();
+    let subscriber: Subscriber = Arc::new(move |event| events.send(Message::Event(event.clone())));
     let _registered = match door.connections.lock() {
         Ok(mut connections) => {
+            let hub = door.hub.clone();
+            let subscription = Arc::clone(&subscriber);
             let caller = Caller {
                 outbox: outbox.clone(),
-                hang_up: Box::new(move || closer.hang_up()),
+                hang_up: Box::new(move || {
+                    // Windows can leave a socket reader blocked after shutdown.
+                    hub.unsubscribe(&subscription);
+                    closer.hang_up();
+                }),
             };
             // A stop that took everyone already would never come back for
             // a caller let in after it, so it goes as one a moment earlier
@@ -312,6 +320,13 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
                 (turned_away.hang_up)();
                 return;
             }
+            // Queue the handshake before events and register before stop
+            // can take this caller out of the connections table.
+            outbox.send(Message::Reply {
+                id: call,
+                response: Response::Result(Reply::Done(Done {})),
+            });
+            door.hub.subscribe(Arc::clone(&subscriber));
             Registered {
                 connections: Arc::clone(&door.connections),
                 id,
@@ -319,16 +334,6 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
         }
         Err(_) => return,
     };
-    outbox.send(Message::Reply {
-        id: call,
-        response: Response::Result(Reply::Done(Done {})),
-    });
-
-    // Events reach this caller from here on: the outbox is shared with the
-    // hub's fan-out, which drops it once a send fails.
-    let events = outbox.clone();
-    let subscriber: Subscriber = Arc::new(move |event| events.send(Message::Event(event.clone())));
-    door.hub.subscribe(Arc::clone(&subscriber));
 
     let mut reader = BufReader::new(std::io::Cursor::new(rest).chain(stream));
     while let Some(line) = read_line(&mut reader, MAX_LINE) {

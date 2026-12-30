@@ -29,7 +29,7 @@ import { SegmentedControl } from "primitives/segmented-control.slint";
 //   with their running time, edit time and size, hover actions to show
 //   one in its folder or forget it, a missing folder shown as missing, and
 //   a search and a sort once there are more than a page of them;
-// - the links: the guides, the shortcuts, the repository, the Discord and
+// - the links: the guides, the shortcuts, the repository and
 //   how to report a problem, one line each, and what is new in this
 //   version on a card that opens the post about it.
 //
@@ -1627,15 +1627,11 @@ global Links {
         name: "github", glyph: Glyph.github, external: true,
         title: "GitHub",
     };
-    out property <HomeLink> chat: {
-        name: "discord", glyph: Glyph.discord, external: true,
-        title: "Discord",
-    };
     out property <HomeLink> report: {
         name: "report", glyph: Glyph.bug, external: true,
         title: I18n.t("start.reportProblem"),
     };
-    out property <[HomeLink]> desk: [docs, keys, code, chat, report];
+    out property <[HomeLink]> desk: [docs, keys, code, report];
 }
 
 // A soft light of colour behind the news card: a radial fade from `tint`
@@ -1647,10 +1643,7 @@ component Glow inherits Rectangle {
     background: @radial-gradient(circle, root.tint 0%, root.tint.with-alpha(0.55) 34%, root.tint.with-alpha(0) 70%);
 }
 
-// Concat's home on the web, as a card of warm light: orange running into
-// rose, magenta and a deep violet, with the line in large white type over
-// it. Its own colours in either theme - it is a picture, not a surface -
-// and a press opens the site.
+// CutSky website card shared by both window layouts.
 component NewsCard inherits Pressable {
     in property <string> title;
     in property <string> note;
@@ -1662,15 +1655,11 @@ component NewsCard inherits Pressable {
 
     label: root.title;
     radius: root.small ? 14px : root.compact ? 22px : 28px;
-    background: #e5475f;
+    background: @linear-gradient(135deg, #0574b6 0%, #1052ad 50%, #081c58 100%);
     clip: true;
 
-    Glow { x: -root.width * 0.55; y: root.height * 0.05; width: root.width * 1.25; height: self.width; tint: #f8b640; }
-    Glow { x: root.width * 0.35; y: -root.height * 0.9; width: root.width * 1.0; height: self.width; tint: #f06a3c; }
-    Glow { x: root.width * 0.25; y: root.height * 0.05; width: root.width * 0.95; height: self.width; tint: #e43fd6; }
-    Glow { x: root.width * 0.5; y: root.height * 0.25; width: root.width * 1.0; height: self.width; tint: #4a12d9; }
-    Glow { x: root.width * 0.72; y: root.height * 0.55; width: root.width * 0.7; height: self.width; tint: #3a0bc2; }
-    Glow { x: -root.width * 0.3; y: root.height * 0.72; width: root.width * 0.55; height: self.width; tint: #5c0f3c; }
+    Glow { x: root.width * 0.38; y: -root.width * 0.57; width: root.width; height: self.width; tint: #41ccff; }
+    Glow { x: root.width * 0.38; y: root.height * 0.48; width: root.width; height: self.width; tint: #123f92; }
 
     // A wash of light under the pointer, the card's own hover.
     Rectangle {
@@ -1924,7 +1913,12 @@ component WideHome inherits Rectangle {
                     }
                 }
 
-                // What Concat is, for someone who has just met it.
+                Text {
+                    text: "CutSky  ·  Developed by Ramesh  ·  crsie.com";
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
                 if root.recents-total == 0: VerticalLayout {
                     padding-top: 6px;
                     Text {

@@ -1,0 +1,16 @@
+id = "concat.telugu-poster"
+name = "Telugu Pill"
+language = "Telugu"
+order = 56
+
+[style]
+content = "చూడండి"
+fontFamily = "Noto Sans Telugu"
+fontWeight = 700
+fontSize = 0.08
+color = "#ffffff"
+background = "#ff2a5f"
+backgroundRadius = 0.35
+backgroundPaddingX = 0.025
+backgroundPaddingY = 0.01
+shadow = true

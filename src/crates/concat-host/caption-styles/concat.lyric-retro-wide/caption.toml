@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-retro-wide"
+name_key = "captionStyle.lyricRetroWide"
+[caption.names]
+en = "Retro Wide"
+[caption.samples]
+en = "Only\nyou and\nme"
+fr = "Juste\ntoi et\nmoi"
+ja = "君と\n僕だけ"
+ur = "صرف\nتم اور\nمیں"
+zh-Hans = "只有\n你和我"
+
+[layout]
+chars_per_line = 16
+lines = 3
+words_per_line = 2
+max_seconds = 5.36
+
+[look]
+font_family = "Arial Black"
+font_weight = 900
+case = "upper"
+size = 1.1
+color = "#ff43aa"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffb3df"
+scale = 1.1
+[words.said]
+color = "#ff43aa"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "elastic"
+seconds = 0.16

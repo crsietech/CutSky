@@ -1,0 +1,16 @@
+[[probe]]
+name = "middle stays untouched"
+input = [0.5, 0.3, 0.2, 1]
+expect = [0.5, 0.3, 0.2, 1]
+
+[[probe]]
+name = "minimum height unchanged"
+at = "min"
+input = [0.5, 0.3, 0.2, 0.7]
+expect = [0.5, 0.3, 0.2, 0.7]
+
+[[probe]]
+name = "max height center unchanged"
+at = "max"
+input = [0.5, 0.3, 0.2, 1]
+expect = [0.5, 0.3, 0.2, 1]

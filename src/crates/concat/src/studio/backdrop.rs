@@ -246,41 +246,58 @@ impl Studio {
         self.backdrop_write(clip, Some(Background::Image(media)), None);
     }
 
-    /// The selected picture Fit and Fill can size: one video or still,
-    /// whole, on a lane that is not locked, from media whose size the bin
-    /// knows.
-    pub(super) fn framing_target(&self) -> Option<&Item> {
-        let id = self.sole_selection()?;
-        let clip = self.clip(&id)?;
+    fn is_frameable(&self, clip: &Item) -> bool {
         if self.lane_locked(clip.lane) {
-            return None;
+            return false;
         }
         let Content::Media(cut) = &clip.content else {
-            return None;
+            return false;
         };
-        let media = doc_view::media(self.doc(), cut.media)?;
-        (cut.take == Take::Whole
+        let Some(media) = doc_view::media(self.doc(), cut.media) else {
+            return false;
+        };
+        cut.take == Take::Whole
             && matches!(media.kind, MediaKind::Video | MediaKind::Image)
-            && media.size.is_some())
-        .then_some(clip)
+            && media.size.is_some()
     }
 
-    /// Sizes the selected picture to the frame: whole inside it, or
-    /// covering it. A keyed scale or position takes its key at the
-    /// playhead, as the knobs write one.
+    /// The selected picture Fit and Fill can size: one video or still (or the
+    /// lead clip of a multi-section batch), whole, on a lane that is not
+    /// locked, from media whose size the bin knows.
+    pub(super) fn framing_target(&self) -> Option<&Item> {
+        self.edit_targets()
+            .into_iter()
+            .filter_map(|id| self.clip(&id))
+            .find(|clip| self.is_frameable(clip))
+    }
+
+    /// Sizes every targeted picture to the frame: whole inside it, or
+    /// covering it, as one undo step.
     pub fn frame_selected(&mut self, fill: bool) {
-        let Some(id) = self.sole_selection() else {
-            return;
-        };
-        let Some(clip) = self.framing_target() else {
-            return;
-        };
-        let at = doc_view::content_at(clip, doc_view::tick(f64::from(self.playhead)));
-        let Some(item) = doc_view::parse::<ItemId>(&id) else {
-            return;
-        };
         let framing = if fill { Framing::Fill } else { Framing::Fit };
-        self.apply(Command::FrameClip { item, framing, at });
+        let at_playhead = doc_view::tick(f64::from(self.playhead));
+        let commands: Vec<Command> = self
+            .edit_targets()
+            .into_iter()
+            .filter_map(|id| {
+                let clip = self.clip(&id)?;
+                if !self.is_frameable(clip) {
+                    return None;
+                }
+                let item = doc_view::parse::<ItemId>(&id)?;
+                let at = doc_view::content_at(clip, at_playhead);
+                Some(Command::FrameClip { item, framing, at })
+            })
+            .collect();
+        match commands.as_slice() {
+            [] => {}
+            [_] => {
+                let _ = self.apply(commands.into_iter().next().unwrap());
+            }
+            _ => {
+                let _ = self.apply(Command::Batch { commands });
+            }
+        }
     }
 
     /// One edit of a value that is dragged rather than pressed, folded into

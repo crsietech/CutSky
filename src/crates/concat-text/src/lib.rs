@@ -466,6 +466,11 @@ pub const NOTO_SANS_BENGALI: &[u8] = include_bytes!("../fonts/NotoSansBengali-Co
 /// (SHA-256 af889cc673fc714060ce5e4e088fbad32aa4c0571a19958efeaff128a22da485).
 pub const NOTO_SANS_THAI: &[u8] = include_bytes!("../fonts/NotoSansThai-Concat.ttf");
 
+/// Noto Sans Telugu Regular, hinted TTF under SIL OFL-1.1 from
+/// https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansTelugu/hinted/ttf/NotoSansTelugu-Regular.ttf
+/// (SHA-256 b274780b69d1d23fe84b55e809a152cb2ac5306d33864b1f87622f6971871aae).
+pub const NOTO_SANS_TELUGU: &[u8] = include_bytes!("../fonts/NotoSansTelugu-Concat.ttf");
+
 /// A face for each script the base fonts have no glyphs for, which every
 /// title falls back on after the machine's own fonts: a caption in Thai,
 /// Arabic or Korean draws its words wherever it is painted, not boxes on a
@@ -484,13 +489,14 @@ pub const NOTO_SANS_THAI: &[u8] = include_bytes!("../fonts/NotoSansThai-Concat.t
 ///
 /// The licences are `fonts/LICENSE-<face>.txt`. The window registers the
 /// same bytes as its interface's fallbacks (concat's fonts.rs).
-pub const SCRIPT_FALLBACKS: [&[u8]; 6] = [
+pub const SCRIPT_FALLBACKS: [&[u8]; 7] = [
     NOTO_SANS_CJK_SC,
     NOTO_SANS_ARABIC_UI,
     NOTO_SANS_HEBREW,
     NOTO_SANS_DEVANAGARI,
     NOTO_SANS_BENGALI,
     NOTO_SANS_THAI,
+    NOTO_SANS_TELUGU,
 ];
 
 /// Faces that used to be bundled and no longer are: a document that names

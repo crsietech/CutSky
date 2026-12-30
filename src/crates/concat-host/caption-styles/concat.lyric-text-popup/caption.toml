@@ -1,0 +1,43 @@
+format = 1
+[caption]
+id = "concat.lyric-text-popup"
+name_key = "captionStyle.lyricTextPopup"
+[caption.names]
+en = "Text Popup"
+[caption.samples]
+en = "Say it again"
+fr = "Redis-le"
+ja = "もう一度言って"
+ur = "دوبارہ کہو"
+zh-Hans = "再说一遍"
+
+[layout]
+chars_per_line = 24
+lines = 2
+words_per_line = 3
+max_seconds = 5.36
+
+[look]
+font_family = "Segoe UI"
+font_weight = 700
+case = "original"
+size = 0.96
+color = "#ffffff"
+line_height = 1.28
+shadow = false
+plate = "#5451e3ee"
+plate_radius = 0.9
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffffff"
+scale = 1.04
+[words.said]
+color = "#ffffff"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "pop"
+seconds = 0.16

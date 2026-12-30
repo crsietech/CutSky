@@ -1697,10 +1697,10 @@ fn numbers_outside_their_field_are_refused() {
             "title.word_looks.motion.seconds",
             Box::new(|i| {
                 title_of(i).word_looks = Some(Box::new(concat_doc::model::WordLooks {
-                    motion: Some(concat_doc::model::WordMotion {
-                        kind: concat_doc::model::WordMotionKind::Pop,
-                        seconds: -1.0,
-                    }),
+                    motion: Some(concat_doc::model::WordMotion::simple(
+                        concat_doc::model::WordMotionKind::Pop,
+                        -1.0,
+                    )),
                     ..concat_doc::model::WordLooks::default()
                 }))
             }),

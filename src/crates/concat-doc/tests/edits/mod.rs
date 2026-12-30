@@ -325,10 +325,10 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
                             stroke_color: Some(concat_doc::model::Color::rgb(0, 0, 0)),
                             ..concat_doc::model::WordLook::default()
                         },
-                        motion: Some(concat_doc::model::WordMotion {
-                            kind: concat_doc::model::WordMotionKind::Pop,
-                            seconds: 0.2,
-                        }),
+                        motion: Some(concat_doc::model::WordMotion::simple(
+                            concat_doc::model::WordMotionKind::Pop,
+                            0.2,
+                        )),
                         variety: Some(concat_doc::model::WordVariety {
                             colors: vec![concat_doc::model::Color::rgb(0, 200, 255)],
                             order: concat_doc::model::VarietyOrder::Shuffle,

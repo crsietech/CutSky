@@ -9,6 +9,7 @@ import { IconButton } from "../primitives/panel.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
+import { JobBadge } from "job-badge.slint";
 import { Pane, PaneHeader } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { ClipKind, StageGuideData, StageItemData } from "../timeline/model.slint";
@@ -892,6 +893,8 @@ export component PreviewPane inherits Rectangle {
     callback source-closed();
     /// The decoded frame. Drawn fitted to the stage when there is one.
     in property <image> frame;
+    in property <bool> scopes-shown;
+    in property <image> scopes-image;
     /// The frame lets something show through; see `Editor.see-through`.
     in property <bool> see-through;
     /// Every picture under the playhead, for the selection drawn over the
@@ -988,9 +991,10 @@ export component PreviewPane inherits Rectangle {
         if !root.full: PaneHeader {
             title: I18n.t("common.preview");
 
+            activity := JobBadge { compact: root.width < 360px; }
             // The output, stated rather than implied. Tabular-ish and dim: it
             // is a fact about the project, not a control.
-            VerticalLayout {
+            if !activity.showing: VerticalLayout {
                 alignment: center;
                 Text {
                     text: "\{root.output-width} × \{root.output-height} · \{Math.round(root.frame-rate)} fps";
@@ -1573,6 +1577,28 @@ export component PreviewPane inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // The live color scopes overlay (RGB Parade | Luma Waveform + Histogram | Vectorscope).
+    if root.scopes-shown && root.scopes-image.width > 0: Rectangle {
+        x: 10px;
+        y: parent.height - self.height - 46px;
+        width: 392px;
+        height: 116px;
+        border-radius: Theme.r;
+        background: #0c0c10e0;
+        border-width: 1px;
+        border-color: Theme.line-strong;
+        clip: true;
+
+        Image {
+            x: 4px;
+            y: 4px;
+            width: 384px;
+            height: 108px;
+            source: root.scopes-image;
+            image-fit: fill;
         }
     }
 

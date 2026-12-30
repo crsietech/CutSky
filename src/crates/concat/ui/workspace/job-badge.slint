@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Theme } from "../theme/theme.slint";
+
+export struct PreviewJob { label: string, percent: int }
+export global PreviewJobs {
+    in-out property <[PreviewJob]> active;
+    in-out property <string> finished;
+    in-out property <int> outcome;
+    in-out property <int> serial;
+}
+
+// Only paint the ring in the monitor header. It is never part of the video.
+export component JobBadge inherits Rectangle {
+    in property <bool> compact;
+    property <int> cursor;
+    property <int> serial: PreviewJobs.serial;
+    property <bool> result;
+    changed serial => {
+        root.result = PreviewJobs.finished != "";
+        reset.restart();
+    }
+    reset := Timer {
+        interval: 3500ms;
+        running: root.result;
+        triggered => {root.result = false;}
+    }
+    Timer {
+        interval: 2600ms;
+        running: count > 1 && !root.result;
+        triggered => {root.cursor = mod(root.cursor + 1,max(1,count));}
+    }
+    property <int> count: PreviewJobs.active.length;
+    property <int> previous-count;
+    changed count => {
+        if root.count > root.previous-count { root.result = false; }
+        root.previous-count = root.count;
+    }
+    property <int> index: mod(root.cursor,max(1,count));
+    property <int> percent: root.result ? (PreviewJobs.outcome == 1 ? 100 : 0)
+        : count > 0 ? PreviewJobs.active[index].percent : -1;
+    property <string> label: root.result ? PreviewJobs.finished
+        : count > 0 ? PreviewJobs.active[index].label : "";
+    property <color> tint: !root.result ? Theme.accent : PreviewJobs.outcome == 1 ? #26b67c
+        : PreviewJobs.outcome == 2 ? #e56961 : Theme.fg-muted;
+    out property <bool> showing: root.result || count > 0;
+    width: !showing ? 0px : compact ? 110px : 178px;
+    clip: true;
+    if root.showing: HorizontalLayout {
+        spacing: 6px;
+        ring := Rectangle {
+            width: 24px; height: 24px;
+            y: (root.height - self.height) / 2;
+            for tick in 36: Rectangle {
+                width: 2.5px; height: 2.5px; border-radius: 1.25px;
+                x: 10.75px + 10px * Math.sin(tick * 10deg);
+                y: 10.75px - 10px * Math.cos(tick * 10deg);
+                background: root.result || (root.percent >= 0 ? tick * 100 < root.percent * 36
+                    : mod(tick + 36 - mod(floor(animation-tick()/36ms),36),36) < 10)
+                    ? root.tint : Theme.line;
+            }
+            Text {
+                text: root.result ? (PreviewJobs.outcome == 1 ? "✓" : PreviewJobs.outcome == 2 ? "!" : "–") : "";
+                horizontal-alignment: center; vertical-alignment: center;
+                color: root.tint; font-weight: 700;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.label;
+                color: Theme.fg;
+                font-size: Theme.fs-sm;
+                overflow: elide;
+            }
+            Text {
+                text: (root.result ? (PreviewJobs.outcome == 1 ? "100% · Done" : PreviewJobs.outcome == 2 ? "Failed" : "Cancelled")
+                    : root.percent < 0 ? "Running" : "\{root.percent}%")
+                    + (!root.compact && !root.result && root.count > 1 ? "   ·   \{root.index + 1}/\{root.count}" : "");
+                color: root.result ? root.tint : Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                overflow: elide;
+            }
+        }
+    }
+}

@@ -342,6 +342,16 @@ pub struct Picture {
     pub background: Option<Background>,
     /// How it comes on, goes off and moves in between.
     pub motion: Motion,
+    /// Pivot point across from the center (`-0.5..=0.5`, default `0.0`).
+    pub anchor_x: f64,
+    /// Pivot point down from the center (`-0.5..=0.5`, default `0.0`).
+    pub anchor_y: f64,
+    /// Prevents accidental drag/edit on the stage and timeline.
+    pub locked: bool,
+    /// Hides this item in preview and export without deleting it.
+    pub hidden: bool,
+    /// Rich AI Sticker Studio metadata, editable styling, tracking & looping.
+    pub sticker: Option<StickerMeta>,
 }
 
 impl Default for Picture {
@@ -362,6 +372,101 @@ impl Default for Picture {
             stabilize: None,
             background: None,
             motion: Motion::default(),
+            anchor_x: 0.0,
+            anchor_y: 0.0,
+            locked: false,
+            hidden: false,
+            sticker: None,
+        }
+    }
+}
+
+/// Persistent AI Sticker Studio properties stored on an item's [`Picture`].
+#[derive(Clone, PartialEq, Debug)]
+pub struct StickerMeta {
+    /// Catalog or custom sticker id.
+    pub sticker_id: String,
+    /// Category display name.
+    pub category: String,
+    /// Optional editable headline/label text.
+    pub editable_text: Option<String>,
+    /// Primary color hex (`#E11D48`).
+    pub primary_color: String,
+    /// Accent color hex (`#FFFFFF`).
+    pub accent_color: String,
+    /// Font family for text stickers.
+    pub font_family: String,
+    /// Outline thickness in pixels (`0..=48`).
+    pub outline_thickness: f64,
+    /// Outline color hex.
+    pub outline_color: String,
+    /// Shadow radius in pixels (`0..=48`).
+    pub shadow_radius: f64,
+    /// Shadow opacity (`0.0..=1.0`).
+    pub shadow_opacity: f64,
+    /// Outer glow intensity (`0.0..=1.5`).
+    pub glow_intensity: f64,
+    /// Glow color hex.
+    pub glow_color: String,
+    /// AI generation prompt if created via AI Generator.
+    pub ai_prompt: Option<String>,
+    /// AI generation style label.
+    pub ai_style: Option<String>,
+    /// AI provider label.
+    pub ai_provider: Option<String>,
+    /// Motion tracking attachment target (`""` or `"face" | "eyes" | "head" | "hands" | "body" | "object"`).
+    pub tracking_target: String,
+    /// Tracking smoothing (`0.0..=1.0`).
+    pub tracking_smoothing: f64,
+    /// Tracking X offset fraction.
+    pub tracking_offset_x: f64,
+    /// Tracking Y offset fraction.
+    pub tracking_offset_y: f64,
+    /// Track subject scale changes.
+    pub track_scale: bool,
+    /// Track subject rotation changes.
+    pub track_rotation: bool,
+    /// Horizontal perspective tilt (`-1.0..=1.0`).
+    pub perspective_x: f64,
+    /// Vertical perspective tilt (`-1.0..=1.0`).
+    pub perspective_y: f64,
+    /// Optional group identifier shared by grouped items.
+    pub group_id: Option<String>,
+    /// Optional looping duration for animated GIF/WebP/APNG/Lottie stickers (seconds).
+    pub loop_duration: Option<f64>,
+    /// Optional companion SFX id.
+    pub optional_sfx: Option<String>,
+}
+
+impl Default for StickerMeta {
+    fn default() -> Self {
+        Self {
+            sticker_id: String::new(),
+            category: "For You".to_owned(),
+            editable_text: None,
+            primary_color: "#E11D48".to_owned(),
+            accent_color: "#0D0D0D".to_owned(),
+            font_family: "Arial Black".to_owned(),
+            outline_thickness: 0.0,
+            outline_color: "#FFFFFF".to_owned(),
+            shadow_radius: 0.0,
+            shadow_opacity: 0.4,
+            glow_intensity: 0.0,
+            glow_color: "#38BDF8".to_owned(),
+            ai_prompt: None,
+            ai_style: None,
+            ai_provider: None,
+            tracking_target: String::new(),
+            tracking_smoothing: 0.35,
+            tracking_offset_x: 0.0,
+            tracking_offset_y: 0.0,
+            track_scale: true,
+            track_rotation: false,
+            perspective_x: 0.0,
+            perspective_y: 0.0,
+            group_id: None,
+            loop_duration: None,
+            optional_sfx: None,
         }
     }
 }
@@ -481,6 +586,36 @@ pub struct Stabilize {
     pub tripod: bool,
 }
 
+/// Timing, intensity, direction, easing, and count settings for a motion phase.
+#[derive(Clone, PartialEq, Debug)]
+pub struct MotionOpts {
+    /// Start delay in seconds (`0.0..=5.0`).
+    pub delay: f64,
+    /// Speed multiplier (`0.2..=4.0`, default `1.0`).
+    pub speed: f64,
+    /// Intensity multiplier (`0.0..=3.0`, default `1.0`).
+    pub intensity: f64,
+    /// Direction angle offset in degrees (`-180.0..=180.0`, default `0.0`).
+    pub direction: f64,
+    /// Easing curve name (`linear | ease-in | ease-out | ease-in-out | elastic | bounce`).
+    pub easing: String,
+    /// Optional finite loop count (`None` = infinite).
+    pub loop_count: Option<u32>,
+}
+
+impl Default for MotionOpts {
+    fn default() -> Self {
+        Self {
+            delay: 0.0,
+            speed: 1.0,
+            intensity: 1.0,
+            direction: 0.0,
+            easing: "linear".to_owned(),
+            loop_count: None,
+        }
+    }
+}
+
 /// How an item comes on, goes off and moves in between. Each is applied
 /// where the item is placed, over its keys. A move's name this build
 /// does not know is kept and does nothing.
@@ -492,6 +627,12 @@ pub struct Motion {
     pub exit: Option<Move>,
     /// What it does all along.
     pub repeat: Option<Loop>,
+    /// Entrance inspector options.
+    pub enter_opts: MotionOpts,
+    /// Exit inspector options.
+    pub exit_opts: MotionOpts,
+    /// Loop inspector options.
+    pub repeat_opts: MotionOpts,
 }
 
 /// An entrance or an exit: a move by name, over a length.

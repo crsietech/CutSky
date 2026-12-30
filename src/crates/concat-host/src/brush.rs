@@ -139,14 +139,25 @@ impl Brushes {
         {
             return Ok(Arc::clone(loaded));
         }
-        let encoder = models::model_file(&self.data, ModelId::BrushEncoder);
-        let decoder = models::model_file(&self.data, ModelId::BrushDecoder);
-        if !models::installed(&self.data, ModelId::BrushEncoder) {
-            crate::cutout::fetch(ModelId::BrushEncoder, &encoder, cancel, progress)?;
-        }
-        if !models::installed(&self.data, ModelId::BrushDecoder) {
-            crate::cutout::fetch(ModelId::BrushDecoder, &decoder, cancel, progress)?;
-        }
+        // Prefer verified files shipped alongside the desktop editor. Keep
+        // the normal model store and download path for unbundled builds.
+        let mut locate = |id: ModelId| -> Result<PathBuf, Halt> {
+            let spec = id.spec();
+            if let Some(file) = std::env::current_exe().ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.join(spec.file)))
+                .filter(|file| file.is_file())
+                && crate::models::verify(&file, spec.sha256).is_ok()
+            {
+                return Ok(file);
+            }
+            let path = models::model_file(&self.data, id);
+            if !models::installed(&self.data, id) {
+                crate::cutout::fetch(id, &path, cancel, progress)?;
+            }
+            Ok(path)
+        };
+        let encoder = locate(ModelId::BrushEncoder)?;
+        let decoder = locate(ModelId::BrushDecoder)?;
         let brush = Arc::new(Brush::load(&encoder, &decoder)?);
         *self.brush.lock().map_err(|_| "brush slot poisoned")? = Some(Arc::clone(&brush));
         Ok(brush)
@@ -203,6 +214,8 @@ impl Brushes {
         let (width, height) = Brush::input_size(request.media_size.0, request.media_size.1);
         let step = 1000 / u64::from(MASK_RATE);
         let stopped = || cancel.load(Ordering::Relaxed);
+        let source = request.project.join(&request.media_path);
+        let media_key = source.to_string_lossy();
         let open = |from: u64, count: usize| -> Result<Decoder, String> {
             let mut options = DecodeOptions::default()
                 .scaled_to(width, height)
@@ -212,7 +225,7 @@ impl Brushes {
                     .starting_at(Rational::new(from as i64, 1000))
                     .at_rate(FrameRate::new(Rational::new(i64::from(MASK_RATE), 1)));
             }
-            Decoder::open(&request.media_path, &options).map_err(|error| error.to_string())
+            Decoder::open(&source, &options).map_err(|error| error.to_string())
         };
 
         // The seed: the thing under the stroke, in the frame it was
@@ -230,8 +243,34 @@ impl Brushes {
             if stopped() {
                 return Err(Halt::Cancelled);
             }
-            let embedding = self.embed(&brush, &request.media_path, seed_ms, &frame)?;
-            let region = brush.region(&embedding, &request.stroke.points)?;
+            let embedding = self.embed(&brush, &media_key, seed_ms, &frame)?;
+            let mut region = brush.region(&embedding, &request.stroke.points)?;
+            // A click on a highlight can select just that highlight. If the
+            // answer is smaller than the brush, probe within its footprint.
+            let area = |m: &Mask| m.bytes().iter().filter(|&&a| a >= 128).count();
+            let first = area(&region);
+            let aspect = width as f64 / height.max(1) as f64;
+            let r = (request.stroke.size * 0.45).min(0.025);
+            let pixels = region.bytes().len() as f64;
+            if let Some(&[x, y]) = request.stroke.points.first()
+                && first as f64 <= std::f64::consts::PI * r * r * aspect * pixels
+                && request.stroke.points.iter().all(|p| (p[0]-x).abs() <= r && (p[1]-y).abs() <= r*aspect)
+            {
+                let dx = r;
+                let dy = r * aspect;
+                let mut points = vec![[x, y], [x-dx,y], [x+dx,y], [x,y-dy], [x,y+dy]];
+                points.retain(|[u,v]| (0.0..=1.0).contains(u) && (0.0..=1.0).contains(v));
+                let wider = brush.region(&embedding, &points)?;
+                let next = area(&wider);
+                if next > first && next < first.max(32) * 48
+                    && wider.sample(x as f32, y as f32) >= 0.5
+                {
+                    region = wider;
+                }
+            }
+            if region.is_blank() {
+                return Err("No object found. Try a short stroke inside the object or use the manual brush.".into());
+            }
             store.put(seed_ms, &region)?;
         }
         if request.still {
@@ -270,7 +309,7 @@ impl Brushes {
                     done += run.len() - index;
                     break;
                 };
-                let embedding = self.embed(&brush, &request.media_path, millis, &frame)?;
+                let embedding = self.embed(&brush, &media_key, millis, &frame)?;
                 match brush.track(&embedding, &previous)? {
                     Some(region) => {
                         store.put(millis, &region)?;
@@ -312,7 +351,7 @@ impl Brushes {
                         lost = true;
                         break;
                     };
-                    let embedding = self.embed(&brush, &request.media_path, millis, frame)?;
+                    let embedding = self.embed(&brush, &media_key, millis, frame)?;
                     match brush.track(&embedding, &previous)? {
                         Some(region) => {
                             store.put(millis, &region)?;

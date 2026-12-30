@@ -1,0 +1,48 @@
+format = 1
+
+[caption]
+id = "concat.emotional-zoom"
+name_key = "captionStyle.emotionalZoom"
+[caption.names]
+en = "Emotional Zoom"
+
+[caption.samples]
+en = "Hold this moment\na little longer"
+fr = "Garde cet instant\nencore un peu"
+ja = "この瞬間を\nもう少しだけ"
+ur = "اس لمحے کو\nتھوڑا اور تھامیں"
+"zh-Hans" = "让这一刻\n多停留一秒"
+
+[layout]
+chars_per_line = 32
+lines = 2
+max_seconds = 4.8
+
+[look]
+font_family = "DM Serif Display"
+font_weight = 400
+size = 0.96
+color = "#fffbeb"
+case = "original"
+outline = "#000000"
+outline_width = 0.003
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.38
+
+[words.spoken]
+color = "#fde68a"
+scale = 1.08
+
+[words.other_line]
+opacity = 0.45
+
+[motion]
+kind = "scale-zoom"
+seconds = 0.42
+intensity = 0.85
+easing = "ease-out"
+exit_kind = "fade"
+exit_seconds = 0.25

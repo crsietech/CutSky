@@ -14,6 +14,8 @@
 use super::*;
 use concat_vision::stabilize::{self, Correction, Motion};
 
+mod edge;
+
 /// The tint a highlighted cutout wears: the interface's accent, the same
 /// lime the brushes and the selection are drawn in.
 pub(crate) const HIGHLIGHT: [u8; 3] = [0xcb, 0xf5, 0x3f];
@@ -69,6 +71,12 @@ impl CutoutJob {
             .resolved(source_time.as_f64(), &self.cutout, self.aspect)?;
         let mut out = frame.clone();
         concat_vision::cut(&mut out, &mask, &self.mapping);
+        if matches!(
+            self.cutout.mode,
+            concat_doc::model::CutoutMode::Auto | concat_doc::model::CutoutMode::Custom
+        ) {
+            edge::clean(frame, &mut out, self.cutout.feather > 0.0);
+        }
         Some(out)
     }
 
@@ -330,6 +338,14 @@ pub(crate) fn build_timeline(
         }
         engine_clip.animation = animation_of(&clip.animation);
         engine_clip.motion = clip.motion.filter(|motion| !motion.is_empty());
+        engine_clip.anchor = clip.anchor;
+        engine_clip.loop_duration = clip
+            .loop_duration
+            .filter(|&d| d > 0.0 && d.is_finite())
+            .and_then(Rational::approximate);
+        if engine_clip.loop_duration.is_some() {
+            engine_clip.hold = false;
+        }
         engine_clip.frozen = clip
             .frozen
             .map(|(local, length)| concat_core::timeline::Frozen { local, length });

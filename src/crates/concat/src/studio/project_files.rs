@@ -179,6 +179,8 @@ impl Studio {
                 // asked about below.
                 self.relink = Default::default();
                 crate::host::next_project_epoch();
+                self.face_jobs.clear();
+                self.activity = Default::default();
                 self.forget_art();
                 self.art_failed.clear();
                 self.art_stamp = None;
@@ -464,6 +466,8 @@ impl Studio {
         self.enhance_preview = None;
         self.enhance_previewing = None;
         self.enhance_ticked.clear();
+        self.face_jobs.clear();
+        self.activity = Default::default();
         self.reverse_jobs.clear();
         self.let_merge_go();
         self.cutout_jobs.clear();
@@ -572,11 +576,26 @@ impl Studio {
         }
         match msg {
             crate::panes::Msg::Export(msg) => {
+                let running = self.export.phase == crate::ui::ExportPhase::Running;
                 let mut pane = std::mem::take(&mut self.export);
                 pane.update(msg, self);
+                if running && pane.phase != crate::ui::ExportPhase::Running {
+                    use crate::ui::ExportPhase;
+                    self.activity.record(
+                        "Export",
+                        match pane.phase {
+                            ExportPhase::Done => 1,
+                            ExportPhase::Failed => 2,
+                            _ => 3,
+                        },
+                    );
+                }
                 self.export = pane;
             }
             crate::panes::Msg::Settings(msg) => {
+                if let crate::panes::settings::SettingsMsg::ModelFinished { result, .. } = &msg {
+                    self.activity.result("Download model", result);
+                }
                 let mut pane = std::mem::take(&mut self.settings);
                 pane.update(msg, self);
                 self.settings = pane;
@@ -586,13 +605,42 @@ impl Studio {
                 }
             }
             crate::panes::Msg::Captions(msg) => {
+                let result = match &msg {
+                    crate::panes::captions::CaptionsMsg::Finished(r) => Some(match r {
+                        Ok(_) => 1,
+                        Err(concat_core::Halt::Cancelled) => 3,
+                        Err(_) => 2,
+                    }),
+                    _ => None,
+                };
                 let mut pane = std::mem::take(&mut self.captions);
                 pane.update(msg, self);
+                if let Some(code) = result.filter(|_| !pane.running) {
+                    self.activity.record("Captions", code);
+                }
                 self.captions = pane;
             }
             crate::panes::Msg::Speech(msg) => {
+                let result = match &msg {
+                    crate::panes::speech::SpeechMsg::Finished(r) => Some(match r.as_ref() {
+                        Ok(_) => 1,
+                        Err(concat_core::Halt::Cancelled) => 3,
+                        Err(_) => 2,
+                    }),
+                    _ => None,
+                };
                 let mut pane = std::mem::take(&mut self.speech);
                 pane.update(msg, self);
+                if let Some(code) = result.filter(|_| !pane.running) {
+                    self.activity.record(
+                        if pane.cast.is_empty() {
+                            "Text to speech"
+                        } else {
+                            "Dialogue"
+                        },
+                        code,
+                    );
+                }
                 self.speech = pane;
                 self.speech_to_dock();
             }
@@ -607,9 +655,25 @@ impl Studio {
                 self.sounds = pane;
             }
             crate::panes::Msg::Transcript(msg) => {
+                if let crate::panes::transcript::TranscriptMsg::Framed(result) = &msg {
+                    self.activity.result("Frame shorts", result);
+                }
+                if let crate::panes::transcript::TranscriptMsg::Ended(r) = &msg {
+                    self.activity.result("Transcribe", r);
+                }
                 let mut pane = std::mem::take(&mut self.transcript);
                 pane.update(msg, self);
                 self.transcript = pane;
+            }
+            crate::panes::Msg::Motion(msg) => {
+                let mut pane = std::mem::take(&mut self.motion);
+                pane.update(msg, self);
+                self.motion = pane;
+            }
+            crate::panes::Msg::Stickers(msg) => {
+                let mut pane = std::mem::take(&mut self.stickers);
+                pane.update(msg, self);
+                self.stickers = pane;
             }
             crate::panes::Msg::Account(msg) => {
                 let mut pane = std::mem::take(&mut self.account);

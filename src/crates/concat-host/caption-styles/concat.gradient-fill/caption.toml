@@ -1,0 +1,53 @@
+format = 1
+
+[caption]
+id = "concat.gradient-fill"
+name_key = "captionStyle.gradientFill"
+[caption.names]
+en = "Gradient Fill"
+
+[caption.samples]
+en = "Vibrant waves\nacross every line"
+fr = "Vagues vives\nsur chaque ligne"
+ja = "鮮やかな波が\n言葉に広がる"
+ur = "ہر سطر پر\nرنگین لہریں"
+"zh-Hans" = "绚丽光波\n流淌每行字"
+
+[layout]
+chars_per_line = 26
+lines = 1
+words_per_line = 4
+max_seconds = 3.0
+
+[look]
+font_family = "Archivo Black"
+font_weight = 400
+size = 1.12
+color = "#e0f2fe"
+case = "original"
+outline = "#0f172a"
+outline_width = 0.006
+shadow = true
+
+[words.upcoming]
+opacity = 0.4
+
+[words.spoken]
+color = "#38bdf8"
+scale = 1.1
+
+[words.said]
+color = "#e2e8f0"
+
+[words.keyword]
+color = "#f472b6"
+
+[motion]
+kind = "color-fill"
+seconds = 0.24
+intensity = 1.05
+easing = "ease-out"
+
+[variety]
+spoken_colors = ["#38bdf8", "#818cf8", "#c084fc", "#f472b6", "#fb7185"]
+order = "sequence"

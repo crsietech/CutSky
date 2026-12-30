@@ -36,6 +36,8 @@ import { Fmt } from "../util.slint";
 // again the tool shows it.
 
 export struct SpeechSheetData {
+    dialogue: bool,
+    gap: int,
     /// The sheet is up. False while the tool is a pane: the dock shows it.
     open: bool,
     text: string,
@@ -44,6 +46,8 @@ export struct SpeechSheetData {
     /// How many named voices the list holds: past them, the last row is
     /// "Clone from a sample…" when the model reads in a recording.
     voice-count: int,
+    saved-id: string,
+    hidden-samples: bool,
     /// Row in the installed voice model list.
     model: int,
     /// Row in the language list, whose voices the voice list offers; -1
@@ -238,6 +242,12 @@ component SamplePicker inherits Rectangle {
 }
 
 export global Speech {
+    in property <[int]> cast-rows;
+    in property <[string]> cast-voices;
+    callback speaker-count(int);
+    callback assign-speaker(int,int);
+    callback gap-changed(int);
+    callback reset-all();
     in property <SpeechSheetData> data;
     in property <[string]> models;
     /// "Built-in speakers · fast", beside each model.
@@ -277,6 +287,10 @@ export global Speech {
     callback save-name-edited(name: string);
     callback pick-picture();
     callback save-voice();
+    callback import-voice();
+    callback delete-saved(string);
+    callback hide-sample();
+    callback restore-samples();
     /// The style taken off.
     callback clear-style();
 }
@@ -301,6 +315,7 @@ export component SpeechForm inherits VerticalLayout {
     // first keystroke, so the sheet re-seeds it when it opens and never
     // while it is being typed into.
     property <string> draft;
+    property <string> pending-delete;
     property <bool> running: root.data.running;
     /// The script has the caret. Kept up here because the box lives under
     /// an `if`, and nothing outside one can reach into it.
@@ -342,6 +357,18 @@ export component SpeechForm inherits VerticalLayout {
         first: true;
         title: I18n.t("common.script");
 
+        SegmentedControl {
+            options: ["Single voice", "Dialogue"];
+            current: root.data.dialogue ? 1 : 0;
+            changed(index) => { Speech.speaker-count(index == 1 ? 2 : 0); }
+        }
+        if root.data.dialogue: Text {
+            text: "One turn per line. Start each line with its speaker number, for example 1: Hello";
+            font-size: Theme.fs-sm;
+            color: Theme.fg-muted;
+            wrap: word-wrap;
+        }
+
         // Scrolls past its bottom and is drawn taller by its corner.
         script-box := ResizeBox {
             content-height: script.preferred-height;
@@ -380,7 +407,7 @@ export component SpeechForm inherits VerticalLayout {
             if root.draft == "" && !script.has-focus: Text {
                 x: 0;
                 y: script-box.pad-y;
-                text: I18n.t("speech.typeNarrationReadAloud");
+                text: root.data.dialogue ? "1: Are you ready?\n2: Let's go!" : I18n.t("speech.typeNarrationReadAloud");
                 color: Theme.fg-dim;
                 font-size: Theme.fs-lg;
             }
@@ -442,9 +469,9 @@ export component SpeechForm inherits VerticalLayout {
 
         // A model whose voices each read one language offers them by
         // language: the list below holds that language's voices. The
-        // quick voice reads a sample in a language too, so its list stays
-        // while a sample stands in for the named voices.
-        if (!root.data.use-sample || root.data.family == 3) && root.languages.length > 1: DialogRow {
+        // quick voice and OmniVoice read a sample in a language too, so
+        // their list stays while a sample stands in for the named voices.
+        if (!root.data.use-sample || root.data.family == 3 || root.data.family == 4) && root.languages.length > 1: DialogRow {
             label: I18n.t("common.language");
             Select {
                 options: root.languages;
@@ -457,16 +484,81 @@ export component SpeechForm inherits VerticalLayout {
         // each with its avatar; and last, for a model that reads in a
         // recording, the way to read in one's own - the sample switch
         // below, found from where a voice is chosen.
-        if !root.data.use-sample: DialogRow {
+        if root.data.dialogue: VerticalLayout {
+            spacing: 8px;
+            DialogRow {
+                label: "Speakers";
+                Select {
+                    options: ["2", "3", "4", "5", "6", "7", "8"];
+                    current: Speech.cast-rows.length - 2;
+                    changed(index) => { Speech.speaker-count(index + 2); }
+                }
+            }
+            for voice-row[i] in Speech.cast-rows: DialogRow {
+                label: "Speaker \{i+1}";
+                Select {
+                    options: Speech.cast-voices;
+                    current: voice-row;
+                    enabled: Speech.cast-voices.length > 0;
+                    changed(index) => { Speech.assign-speaker(i,index); }
+                }
+                Button {
+                    label: "+ Line";
+                    clicked => {
+                        root.draft = root.draft + (root.draft == "" ? "" : "\n") + "\{i+1}: ";
+                        Speech.text-edited(root.draft);
+                    }
+                }
+            }
+            DialogRow {
+                label: "Pause";
+                Select {
+                    options: ["None", "0.15 s", "0.25 s", "0.5 s", "1 s", "2 s"];
+                    current: root.data.gap;
+                    changed(index) => { Speech.gap-changed(index); }
+                }
+            }
+            if Speech.cast-voices.length < 2: Text {
+                text: "Choose a model and language with at least two voices, or save another voice.";
+                color: Theme.danger;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+        }
+        if !root.data.dialogue: DialogRow {
             label: I18n.t("speech.voice");
             Select {
                 options: root.voices;
                 details: root.voice-details;
                 avatars: root.voice-avatars;
-                current: root.data.voice-count > 0 ? root.data.voice : -1;
+                current: root.data.use-sample ? root.data.voice-count : (root.data.voice-count > 0 ? root.data.voice : -1);
                 placeholder: I18n.t("speech.none");
                 enabled: root.voices.length > 0;
-                changed(index) => { Speech.voice-changed(index); }
+                changed(index) => { root.pending-delete = ""; Speech.voice-changed(index); }
+            }
+        }
+
+        if !root.data.dialogue && root.data.samples-offered && !root.running: DialogRow {
+            label: "Saved voices";
+            Button {
+                label: I18n.t("voices.importVoice");
+                enabled: !root.data.saving;
+                clicked => { root.pending-delete = ""; Speech.import-voice(); }
+            }
+            if !root.data.use-sample && root.data.saved-id != "" && root.pending-delete != root.data.saved-id: Button {
+                label: I18n.t("common.delete");
+                clicked => { root.pending-delete = root.data.saved-id; }
+            }
+        }
+        if !root.data.dialogue && !root.data.use-sample && !root.running && root.pending-delete != "" && root.pending-delete == root.data.saved-id: DialogRow {
+            label: "Delete voice?";
+            Button {
+                label: I18n.t("common.cancel");
+                clicked => { root.pending-delete = ""; }
+            }
+            Button {
+                label: I18n.t("common.delete");
+                clicked => { Speech.delete-saved(root.pending-delete); root.pending-delete = ""; }
             }
         }
 
@@ -518,6 +610,27 @@ export component SpeechForm inherits VerticalLayout {
             wrap: word-wrap;
         }
 
+        if root.data.ready && root.data.family == 4: Text {
+            text: I18n.t("speech.omniVoiceReads");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-prose;
+            wrap: word-wrap;
+        }
+
+        if root.data.ready && root.data.family == 5: Text {
+            text: I18n.t("speech.piperTeReads");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-prose;
+            wrap: word-wrap;
+        }
+
+        if root.data.ready && root.data.family == 6: Text {
+            text: I18n.t("speech.edgeTtsReads");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-prose;
+            wrap: word-wrap;
+        }
+
         // Speed is the phone's voice's dial: Chatterbox and the quick
         // voice read at their own pace, and a slider they would ignore is
         // a lie.
@@ -556,7 +669,7 @@ export component SpeechForm inherits VerticalLayout {
     // recordings are offered by their waveforms, since a voice is heard
     // and not read, and the start slider says where in the recording
     // the model listens from.
-    if !root.running && root.data.samples-offered: DialogSection {
+    if !root.running && !root.data.dialogue && root.data.samples-offered: DialogSection {
         title: I18n.t("speech.useSampleVoice");
         switchable: true;
         on: root.data.use-sample;
@@ -564,7 +677,18 @@ export component SpeechForm inherits VerticalLayout {
         switched(on) => { Speech.use-sample-changed(on); }
         hint: I18n.t("speech.readsVoiceHeardRecording");
 
-        if root.samples.length == 0: Text {
+        if root.samples.length > 0 || root.data.hidden-samples: DialogRow {
+            label: "Project samples";
+            if root.samples.length > 0: Button {
+                label: "Hide selected";
+                clicked => { Speech.hide-sample(); }
+            }
+            if root.data.hidden-samples: Button {
+                label: "Show all";
+                clicked => { Speech.restore-samples(); }
+            }
+        }
+        if root.samples.length == 0 && !root.data.hidden-samples: Text {
             text: I18n.t("speech.importClipVoiceFirst");
             color: Theme.fg-muted;
             font-size: Theme.fs-prose;
@@ -727,12 +851,18 @@ export component SpeechForm inherits VerticalLayout {
         }
 
         if !root.running: Button {
+            label: "Reset all voice settings";
+            glyph: Glyph.reset;
+            ghost: true;
+            clicked => { Speech.reset-all(); }
+        }
+        if !root.running: Button {
             block: true;
             primary: true;
             large: true;
             glyph: Glyph.volume;
-            label: I18n.t("speech.generateSpeech");
-            enabled: root.data.ready && root.data.text != "" && root.has-reference && root.has-voice;
+            label: root.data.dialogue ? "Generate dialogue" : I18n.t("speech.generateSpeech");
+            enabled: root.data.ready && root.data.text != "" && (root.data.dialogue ? Speech.cast-voices.length >= 2 : root.has-reference && root.has-voice);
             clicked => { Speech.begin(); }
         }
     }

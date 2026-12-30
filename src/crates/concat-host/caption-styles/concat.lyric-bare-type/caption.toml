@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-bare-type"
+name_key = "captionStyle.lyricBareType"
+[caption.names]
+en = "Bare Type"
+[caption.samples]
+en = "when the\nworld goes\nquiet"
+fr = "Quand le monde se tait"
+ja = "世界が静まる時"
+ur = "جب دنیا خاموش ہو"
+zh-Hans = "当世界安静时"
+
+[layout]
+chars_per_line = 16
+lines = 3
+words_per_line = 2
+max_seconds = 5.36
+
+[look]
+font_family = "Arial"
+font_weight = 400
+case = "lower"
+size = 0.91
+color = "#ffffff"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffffff"
+scale = 1.1
+[words.said]
+color = "#ffffff"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "letter-by-letter"
+seconds = 0.16

@@ -458,6 +458,49 @@ impl Studio {
         })
     }
 
+    /// Resets the currently focused mask back to its shape's default
+    /// geometry, feather, expand, opacity, mode, and invert state (clearing
+    /// any keyframes on it) on every edited visual clip.
+    pub(super) fn mask_reset(&mut self) {
+        self.flush_commit();
+        let ids = self.edit_targets();
+        if ids.is_empty() {
+            return;
+        }
+        self.commit_targets = ids.clone();
+        self.begin_echo();
+        let focus = self.mask_focus.clone();
+        for id in ids {
+            let Some(clip) = self.clip(&id) else {
+                continue;
+            };
+            if !self.kind(clip).is_visual() {
+                continue;
+            }
+            self.echo_edit(&id, |clip| {
+                let mut masks = doc_view::masks_owned(&clip.masks);
+                let unread: Vec<Entry<Mask>> = clip
+                    .masks
+                    .iter()
+                    .filter(|entry| entry.known().is_none())
+                    .cloned()
+                    .collect();
+                let Some(index) = current_index(&masks.iter().collect::<Vec<_>>(), focus.as_deref())
+                else {
+                    return;
+                };
+                let Some(shape) = doc_view::mask_shape(&masks[index]) else {
+                    return;
+                };
+                let mut reset = doc_view::mask_of(masks[index].id, shape);
+                reset.name = masks[index].name.clone();
+                masks[index] = reset;
+                clip.masks = masks.into_iter().map(Entry::Known).chain(unread).collect();
+            });
+        }
+        self.commit_now();
+    }
+
     /// The Mask section's rows for the selected clip, and the current
     /// one's place among them.
     pub(super) fn mask_rows(&self, clip: &Item) -> (Vec<MaskRowData>, i32) {

@@ -303,6 +303,16 @@ pub struct ItemPatch {
     pub cut_in: Option<Option<CutIn>>,
     /// Its gain; below zero is zero.
     pub volume: Option<f64>,
+    /// Pivot point across/down from center (`-0.5..=0.5`).
+    pub anchor_x: Option<f64>,
+    /// Vertical pivot offset (`-0.5..=0.5`).
+    pub anchor_y: Option<f64>,
+    /// Lock flag on item.
+    pub locked: Option<bool>,
+    /// Hidden flag on item.
+    pub hidden: Option<bool>,
+    /// Optional AI Sticker Studio metadata.
+    pub sticker: Option<Option<crate::model::StickerMeta>>,
 }
 
 /// One edit. Each is one transaction, and so one step of undo.

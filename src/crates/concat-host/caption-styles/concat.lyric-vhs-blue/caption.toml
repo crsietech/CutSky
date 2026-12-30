@@ -1,0 +1,43 @@
+format = 1
+[caption]
+id = "concat.lyric-vhs-blue"
+name_key = "captionStyle.lyricVHSBlue"
+[caption.names]
+en = "VHS Blue"
+[caption.samples]
+en = "Lost\nin time"
+fr = "Perdu\ndans le temps"
+ja = "時に\n迷って"
+ur = "وقت میں\nکھو گئے"
+zh-Hans = "迷失在\n时间里"
+
+[layout]
+chars_per_line = 16
+lines = 2
+words_per_line = 2
+max_seconds = 4.04
+
+[look]
+font_family = "Impact"
+font_weight = 800
+case = "upper"
+size = 1.19
+color = "#c9ccff"
+line_height = 1.06
+shadow = true
+outline = "#2434a9"
+outline_width = 0.005
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffffff"
+scale = 1.1
+[words.said]
+color = "#c9ccff"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "shake"
+seconds = 0.16

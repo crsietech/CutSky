@@ -1,0 +1,43 @@
+format = 1
+[caption]
+id = "concat.lyric-midnight-player"
+name_key = "captionStyle.lyricMidnightPlayer"
+[caption.names]
+en = "Midnight Player"
+[caption.samples]
+en = "After hours\nstill awake"
+fr = "Il est tard\nencore éveillé"
+ja = "夜更けに\nまだ眠れない"
+ur = "دیر ہو گئی\nاب بھی جاگ رہا ہوں"
+zh-Hans = "夜深了\n依然清醒"
+
+[layout]
+chars_per_line = 24
+lines = 2
+words_per_line = 3
+max_seconds = 5.36
+
+[look]
+font_family = "Segoe UI"
+font_weight = 600
+case = "original"
+size = 0.91
+color = "#a7b1c7"
+line_height = 1.28
+shadow = false
+plate = "#10121bee"
+plate_radius = 0.15
+
+[words.upcoming]
+opacity = 0.52
+[words.spoken]
+color = "#53f7d0"
+scale = 1.04
+[words.said]
+color = "#a7b1c7"
+opacity = 0.65
+[words.other_line]
+opacity = 0.76
+[motion]
+kind = "glow-pulse"
+seconds = 0.16

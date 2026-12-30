@@ -1,0 +1,46 @@
+format = 1
+
+[caption]
+id = "concat.cinematic-lyrics"
+name_key = "captionStyle.cinematicLyrics"
+[caption.names]
+en = "Cinematic Lyrics"
+
+[caption.samples]
+en = "Under silent skies\nthe story unfolds"
+fr = "Sous un ciel calme\nl’histoire se dévoile"
+ja = "静かな空の下\n物語がひらく"
+ur = "خاموش آسمان تلے\nکہانی کھلتی ہے"
+"zh-Hans" = "宁静天空下\n故事缓缓展开"
+
+[layout]
+chars_per_line = 34
+lines = 2
+max_seconds = 5.0
+
+[look]
+font_family = "DM Serif Display"
+font_weight = 400
+size = 0.94
+color = "#fef3c7"
+case = "original"
+outline = "#000000"
+outline_width = 0.003
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.3
+
+[words.spoken]
+color = "#ffffff"
+scale = 1.04
+
+[words.other_line]
+opacity = 0.45
+
+[motion]
+kind = "blur-reveal"
+seconds = 0.36
+intensity = 0.9
+easing = "ease-out"

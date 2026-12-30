@@ -59,7 +59,20 @@ impl Studio {
                 }
             }
             "paste-settings" => self.paste_settings(None),
-            "duplicate" | "mute" => {
+            "duplicate" => {
+                if !self.selection.is_empty() {
+                    self.duplicate_selected();
+                }
+            }
+            "compound" | "group" => {
+                self.flush_commit();
+                self.group_selected();
+            }
+            "ungroup" => {
+                self.flush_commit();
+                self.ungroup_selected();
+            }
+            "mute" => {
                 if let Some(id) = self.sole_selection() {
                     self.clip_action(&id, action);
                 }
@@ -175,7 +188,38 @@ impl Studio {
             "copy" => self.copy_clips(Some(id)),
             "copy-settings" => self.copy_settings(id),
             "paste-settings" => self.paste_settings(Some(id)),
-            "duplicate" => self.duplicate_selected(),
+            "duplicate" => {
+                if !self.selection.iter().any(|s| s == id) {
+                    self.selection = vec![id.to_owned()];
+                }
+                self.duplicate_selected();
+            }
+            "render-selection" => {
+                if !self.selection.iter().any(|s| s == id) {
+                    self.selection = vec![id.to_owned()];
+                }
+                self.compound_selected();
+            }
+            "group" => {
+                if !self.selection.iter().any(|s| s == id) {
+                    self.selection = vec![id.to_owned()];
+                }
+                self.group_selected();
+            }
+            "ungroup" => {
+                if !self.selection.iter().any(|s| s == id) {
+                    self.selection = vec![id.to_owned()];
+                }
+                self.ungroup_selected();
+            }
+            "sticker-track-0" => self.track_sticker_to_subject(id, 0),
+            "sticker-track-1" => self.track_sticker_to_subject(id, 1),
+            "sticker-track-2" => self.track_sticker_to_subject(id, 2),
+            "sticker-track-3" => self.track_sticker_to_subject(id, 3),
+            "sticker-track-4" => self.track_sticker_to_subject(id, 4),
+            "sticker-track-5" => self.track_sticker_to_subject(id, 5),
+            "sticker-track-6" => self.track_sticker_to_subject(id, 6),
+            "sticker-track-clear" => self.clear_sticker_tracking(id),
             // Pasted after the clip that was right-clicked, on its lane.
             "paste" => self.paste_clips(Some(id)),
             "split" => {
@@ -185,6 +229,52 @@ impl Studio {
                 self.split_at(at, true);
             }
             "freeze" => self.freeze_at_playhead(),
+            "auto-silence" => self.auto_cut_silence(id),
+            "auto-split" => self.auto_split_clip(id),
+            "auto-reframe" => {
+                self.flush_commit();
+                self.selection = vec![id.to_owned()];
+                self.transition_selected = None;
+                self.auto_reframe_clip(id);
+            }
+            "make-short" => {
+                self.flush_commit();
+                self.selection = vec![id.to_owned()];
+                self.transition_selected = None;
+                self.make_short_from_clip(id);
+            }
+            "auto-duck" => self.auto_duck_clip(id),
+            "track-camera" => self.track_clip_camera(id),
+            "track-point" => self.track_clip_point(id),
+            "face-follow" => self.face_follow_clip(id),
+            "eye-follow" => self.eye_follow_clip(id),
+            "face-blur" => self.apply_face_filter(id, concat_host::face_filters::FaceFilter::Blur),
+            "face-spotlight" => {
+                self.apply_face_filter(id, concat_host::face_filters::FaceFilter::Spotlight)
+            }
+            "face-smooth" => {
+                self.apply_face_filter(id, concat_host::face_filters::FaceFilter::Smooth)
+            }
+            "face-whiten" => {
+                self.apply_face_filter(id, concat_host::face_filters::FaceFilter::Whiten)
+            }
+            "face-eyes" => {
+                self.apply_face_filter(id, concat_host::face_filters::FaceFilter::Eyes)
+            }
+            "eye-contact" => {
+                self.apply_face_filter(id, concat_host::face_filters::FaceFilter::EyeContact)
+            }
+            "face-beauty" => {
+                self.apply_face_filter(id, concat_host::face_filters::FaceFilter::Beauty)
+            }
+            "speak" => {
+                self.flush_commit();
+                self.selection = vec![id.to_owned()];
+                self.transition_selected = None;
+                self.handle(crate::panes::Msg::Speech(
+                    crate::panes::speech::SpeechMsg::Open,
+                ));
+            }
             // The selection, as the tray's button takes it: a merge is of
             // two clips or more, never of the one right-clicked alone.
             "merge" => self.merge(),
@@ -221,6 +311,16 @@ impl Studio {
                 self.inspector_jump = (self.inspector_jump.0 + 1, "Video", "Enhance");
             }
             "export-audio" => self.export_clip_audio(id),
+            "export-clip" => {
+                self.flush_commit();
+                if !self.selection.iter().any(|held| held == id) {
+                    self.selection = vec![id.to_owned()];
+                }
+                let separate = self.selection.len() > 1;
+                self.handle(crate::panes::Msg::Export(
+                    crate::panes::export::ExportMsg::OpenSelection { separate },
+                ));
+            }
             // One of the two ways, or back to the recording when that way
             // is the one already on; on the selection when the clip is in
             // it, else on the clip alone.

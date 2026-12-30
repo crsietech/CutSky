@@ -58,6 +58,91 @@ mod code {
 /// What the agent is told about this server, once, when it connects.
 const INSTRUCTIONS: &str = "Concat is a video editor; these tools edit its projects. A project is a folder: open one (project_open) or make one (project_create), then pass its folder as `path` to every other tool. Read timeline_read for the ids of lanes (tracks), clips and media. Times and durations are seconds on the timeline; positions within a clip (keyframes) are fractions from 0 to 1; sizes and offsets of titles and pictures are fractions of the frame. Every edit is one undoable step (edit_undo); edit_apply with a batch command makes several into one. Edits live in memory until project_save. To render, export_start then export_wait. preview_frame shows the frame at a time. A refused edit says why in the window's words and changes nothing.";
 
+/// Static MCP resources advertised by Concat.
+fn resources_list() -> Value {
+    json!([
+        {
+            "uri": "concat://caption-styles",
+            "name": "Built-in caption styles",
+            "description": "All built-in caption styles with id, name, and category.",
+            "mimeType": "application/json"
+        },
+        {
+            "uri": "concat://layouts",
+            "name": "Workspace layout presets",
+            "description": "Available built-in dock layout presets.",
+            "mimeType": "application/json"
+        },
+        {
+            "uri": "concat://models",
+            "name": "Speech and AI models",
+            "description": "Installed and downloadable TTS/transcription models.",
+            "mimeType": "application/json"
+        }
+    ])
+}
+
+/// Ready-to-use MCP prompt templates for common creator workflows.
+fn prompts_list() -> Value {
+    json!([
+        {
+            "name": "create-shorts",
+            "description": "Convert a video into a vertical 9:16 short with trending captions.",
+            "arguments": [{ "name": "path", "description": "Project folder path", "required": true }]
+        },
+        {
+            "name": "telugu-narration",
+            "description": "Generate Telugu text-to-speech narration using OmniVoice.",
+            "arguments": [{ "name": "text", "description": "Telugu script to speak", "required": true }]
+        },
+        {
+            "name": "lyrics-captions",
+            "description": "Style synced lyrics captions using one of Concat's lyrics styles.",
+            "arguments": [{ "name": "style", "description": "e.g. concat.lyrics-glow or concat.lyrics-fade", "required": false }]
+        }
+    ])
+}
+
+fn get_prompt(id: &Value, params: &Value) -> Value {
+    let Some(name) = params.get("name").and_then(Value::as_str) else {
+        return failure(id.clone(), code::INVALID_PARAMS, "prompts/get requires name", None);
+    };
+    let args = params.get("arguments").cloned().unwrap_or(Value::Null);
+    let text = match name {
+        "create-shorts" => {
+            let path = args.get("path").and_then(Value::as_str).unwrap_or("<project-path>");
+            format!(
+                "Open {path}, set the timeline frame to 1080x1920 (9:16), inspect highlights with timeline_read, apply concat.creator-bounce captions, and prepare an export."
+            )
+        }
+        "telugu-narration" => {
+            let script = args.get("text").and_then(Value::as_str).unwrap_or("నమస్కారం");
+            format!(
+                "Call models_list to verify omnivoice-int4 is available, then call speech_speak with Telugu voice id 5027 for: {script}"
+            )
+        }
+        "lyrics-captions" => {
+            let style = args.get("style").and_then(Value::as_str).unwrap_or("concat.lyrics-glow");
+            format!(
+                "Read concat://caption-styles, import synced .lrc/.vtt/.srt lyrics, and apply {style}."
+            )
+        }
+        _ => {
+            return failure(id.clone(), code::INVALID_PARAMS, &format!("Unknown prompt: {name}"), None);
+        }
+    };
+    success(
+        id,
+        json!({
+            "messages": [{
+                "role": "user",
+                "content": { "type": "text", "text": text }
+            }]
+        }),
+        params,
+    )
+}
+
 /// The server's name and version, as `serverInfo`.
 fn server_info() -> Value {
     json!({
@@ -67,9 +152,13 @@ fn server_info() -> Value {
     })
 }
 
-/// The capabilities this server has: tools, and nothing else.
+/// The capabilities this server has: tools, resources, and prompts.
 fn capabilities() -> Value {
-    json!({ "tools": { "listChanged": false } })
+    json!({
+        "tools": { "listChanged": false },
+        "resources": { "listChanged": false },
+        "prompts": { "listChanged": false }
+    })
 }
 
 /// Every version this server speaks, newest first.
@@ -486,6 +575,10 @@ impl Server {
             }
             "tools/list" => success(id, json!({ "tools": self.toolbox.list() }), params),
             "tools/call" => self.call(id, params, backend, cancelled),
+            "resources/list" => success(id, json!({ "resources": resources_list() }), params),
+            "resources/read" => self.read_resource(id, params, backend, cancelled),
+            "prompts/list" => success(id, json!({ "prompts": prompts_list() }), params),
+            "prompts/get" => get_prompt(id, params),
             _ => failure(
                 id.clone(),
                 code::METHOD_NOT_FOUND,
@@ -493,6 +586,76 @@ impl Server {
                 None,
             ),
         }
+    }
+
+    fn read_resource(
+        &mut self,
+        id: &Value,
+        params: &Value,
+        backend: &mut dyn Backend,
+        cancelled: &AtomicBool,
+    ) -> Value {
+        let Some(uri) = params.get("uri").and_then(Value::as_str) else {
+            return failure(id.clone(), code::INVALID_PARAMS, "resources/read requires uri", None);
+        };
+        let text = match uri {
+            "concat://caption-styles" => {
+                match backend.call(concat_api::Request::CaptionsStyles { language: None }) {
+                    Ok(v) => serde_json::to_string_pretty(&v).unwrap_or_else(|_| "[]".into()),
+                    Err(e) => return failure(id.clone(), code::INTERNAL, &e.message, None),
+                }
+            }
+            "concat://layouts" => {
+                serde_json::to_string_pretty(&json!([
+                    { "id": "default", "name": "Default" },
+                    { "id": "editing", "name": "Editing" },
+                    { "id": "color", "name": "Color" },
+                    { "id": "audio", "name": "Audio" },
+                    { "id": "vertical", "name": "Vertical 9:16" }
+                ])).unwrap_or_else(|_| "[]".into())
+            }
+            "concat://models" => {
+                let context = Context {
+                    backend,
+                    cancelled,
+                    progress: None,
+                };
+                match self.toolbox.call("models_list", json!({}), context) {
+                    Some(outcome) if !outcome.is_error => {
+                        let value = outcome.structured.unwrap_or(Value::Array(outcome.content));
+                        serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
+                    }
+                    Some(outcome) => {
+                        return failure(
+                            id.clone(),
+                            code::INTERNAL,
+                            &serde_json::to_string(&outcome.content).unwrap_or_default(),
+                            None,
+                        );
+                    }
+                    None => return failure(id.clone(), code::INTERNAL, "models_list unavailable", None),
+                }
+            }
+            _ => {
+                return failure(
+                    id.clone(),
+                    code::INVALID_PARAMS,
+                    &format!("Unknown resource URI: {uri}"),
+                    None,
+                );
+            }
+        };
+        success(
+            id,
+            json!({
+                "contents": [{
+                    "uri": uri,
+                    "mimeType": "application/json",
+                    "text": text
+                }]
+            }),
+            params,
+        )
     }
 
     fn call(

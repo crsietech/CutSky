@@ -1,0 +1,13 @@
+id = "concat.lyrics-center"
+name = "Lyrics serif"
+language = "Latin"
+order = 64
+
+[style]
+content = "Lyrics"
+fontFamily = "DM Serif Display"
+fontWeight = 400
+fontSize = 0.09
+italic = true
+color = "#fff6e5"
+shadow = true

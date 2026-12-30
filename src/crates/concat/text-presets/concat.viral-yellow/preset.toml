@@ -1,0 +1,15 @@
+id = "concat.viral-yellow"
+name = "Viral hook"
+language = "Latin"
+order = 67
+offsetY = 0.25
+
+[style]
+content = "VIRAL"
+fontFamily = "Anton"
+fontWeight = 400
+fontSize = 0.14
+color = "#ffe600"
+strokeWidth = 0.014
+strokeColor = "#000000"
+shadow = true

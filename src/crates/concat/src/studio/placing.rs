@@ -75,6 +75,18 @@ impl Studio {
                     row: 0,
                 })
             }
+            // An animated or custom sticker dragged from the Stickers page.
+            "sticker" => {
+                let (name, duration) = self.stickers.sticker_summary(id)?;
+                Some(DropPlan {
+                    kind: ClipKind::Video,
+                    label: name,
+                    media: format!("sticker:{id}"),
+                    start: 0.0,
+                    duration: (duration as f32).max(MIN_DURATION),
+                    row: 0,
+                })
+            }
             // A look dragged from the Filters page: a layer over a span.
             // The package id rides in `media`, there being no file.
             "filter" => Some(DropPlan {
@@ -127,7 +139,7 @@ impl Studio {
             return None;
         }
         plan.start = self
-            .snapped(seconds.max(0.0), 8.0 * self.lanes.seconds_per_pixel, "")
+            .snapped(seconds.max(0.0), 8.0 * self.lanes.seconds_per_pixel, "", false)
             .max(0.0);
         // A transition near a cut is centred on it, as `place_transition`
         // will lay it, so the ghost is where the clip lands.
@@ -162,6 +174,16 @@ impl Studio {
         };
         if let Some(card) = plan.media.strip_prefix("sound:") {
             self.place_card(card, Some(lane.to_string()), f64::from(plan.start));
+            return;
+        }
+        if let Some(sticker_id) = plan.media.strip_prefix("sticker:") {
+            self.handle(crate::panes::Msg::Stickers(
+                crate::panes::stickers::StickersMsg::PlaceStickerAt {
+                    id: sticker_id.to_owned(),
+                    lane: Some(lane),
+                    start_sec: f64::from(plan.start),
+                },
+            ));
             return;
         }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
@@ -229,6 +251,16 @@ impl Studio {
         let seconds = f64::from(self.playhead.max(0.0));
         if let Some(card) = plan.media.strip_prefix("sound:") {
             self.place_card(card, None, seconds);
+            return;
+        }
+        if let Some(sticker_id) = plan.media.strip_prefix("sticker:") {
+            self.handle(crate::panes::Msg::Stickers(
+                crate::panes::stickers::StickersMsg::PlaceStickerAt {
+                    id: sticker_id.to_owned(),
+                    lane: None,
+                    start_sec: seconds,
+                },
+            ));
             return;
         }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
@@ -356,25 +388,12 @@ impl Studio {
     /// left out; kinds selected together have no inspector in common.
     /// https://github.com/jub0t/Concat/issues/224
     pub fn edit_targets(&self) -> Vec<String> {
-        if let Some(id) = self.sole_selection() {
-            return vec![id];
-        }
-        if self.selection.len() < 2 {
-            return Vec::new();
-        }
-        let family = |id: &String| self.clip(id).map(|clip| inspector_family(self.kind(clip)));
-        let first = family(&self.selection[0]);
-        if first.is_none() || !self.selection.iter().all(|id| family(id) == first) {
-            return Vec::new();
-        }
-        self.selection
-            .iter()
-            .filter(|id| {
-                self.clip(id)
-                    .is_some_and(|clip| !self.lane_locked(clip.lane))
-            })
-            .cloned()
-            .collect()
+        resolve_edit_targets(
+            self.doc(),
+            &self.selection,
+            self.apply_all_sections,
+            |lane| self.lane_locked(lane),
+        )
     }
 
     /// The titles a change to a title's look writes to: [`Self::edit_targets`],
@@ -800,5 +819,96 @@ impl Studio {
         } else {
             self.chain_remove(false, (row - 1).max(0));
         }
+    }
+}
+
+/// Resolves the clip ids an inspector edit writes to, expanding across all
+/// unlocked clips of the same family on the selected lane(s) when
+/// `apply_all_sections` is enabled.
+fn resolve_edit_targets(
+    doc: &concat_doc::model::Model,
+    selection: &[String],
+    apply_all_sections: bool,
+    lane_locked: impl Fn(LaneId) -> bool,
+) -> Vec<String> {
+    let clip_of = |id: &str| doc_view::parse::<ItemId>(id).and_then(|item| doc_view::item(doc, item));
+    let family = |id: &str| clip_of(id).map(|clip| inspector_family(doc_view::kind(doc, clip)));
+    let Some(first_id) = selection.first() else {
+        return Vec::new();
+    };
+    let Some(first_family) = family(first_id) else {
+        return Vec::new();
+    };
+    if !selection.iter().all(|id| family(id) == Some(first_family)) {
+        return Vec::new();
+    }
+    if apply_all_sections {
+        let mut lanes: Vec<LaneId> = Vec::new();
+        let mut out: Vec<String> = Vec::new();
+        for id in selection {
+            if let Some(clip) = clip_of(id)
+                && !lane_locked(clip.lane)
+            {
+                if !lanes.contains(&clip.lane) {
+                    lanes.push(clip.lane);
+                }
+                if !out.contains(id) {
+                    out.push(id.clone());
+                }
+            }
+        }
+        for lane in lanes {
+            for (id, clip) in doc_view::on_lane(doc, lane) {
+                if inspector_family(doc_view::kind(doc, clip)) == first_family {
+                    let key = id.to_string();
+                    if !out.contains(&key) {
+                        out.push(key);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+    if selection.len() == 1 {
+        return vec![first_id.clone()];
+    }
+    if selection.len() < 2 {
+        return Vec::new();
+    }
+    selection
+        .iter()
+        .filter(|id| clip_of(id).is_some_and(|clip| !lane_locked(clip.lane)))
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use concat_doc::model;
+
+    #[test]
+    fn edit_targets_expands_across_lane_sections_when_apply_all_sections_enabled() {
+        let mut bench = crate::doc_view::bench::Bench::new();
+        let lane = bench.main_lane();
+        let media = bench.add_media("clip.mp4", model::MediaKind::Video, 5.0);
+        let c0 = bench.add_clip(media, lane, 0.0);
+        let c1 = bench.add_clip(media, lane, 6.0);
+        let c2 = bench.add_clip(media, lane, 12.0);
+        let ids = [c0.to_string(), c1.to_string(), c2.to_string()];
+        let selection = vec![ids[1].clone()];
+
+        assert_eq!(
+            resolve_edit_targets(bench.doc(), &selection, false, |_| false),
+            vec![ids[1].clone()]
+        );
+
+        let all = resolve_edit_targets(bench.doc(), &selection, true, |_| false);
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0], ids[1]);
+        assert!(all.contains(&ids[0]));
+        assert!(all.contains(&ids[2]));
+
+        assert!(resolve_edit_targets(bench.doc(), &selection, true, |_| true).is_empty());
     }
 }

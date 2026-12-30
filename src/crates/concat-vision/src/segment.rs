@@ -188,7 +188,19 @@ impl Segmenter {
         let data = &outputs[0].data[..size.min(outputs[0].data.len())];
         let low = data.iter().copied().fold(f32::INFINITY, f32::min);
         let high = data.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let span = (high - low).max(1e-6);
+        // Do not stretch numerical noise in a near-constant prediction
+        // into an opaque foreground on black frames or fades.
+        if data.len() != size {
+            return Err("cutout: unexpected object mask size".into());
+        }
+        if high - low < 0.01 {
+            return Ok(Mask::filled(
+                width / OBJECT_SHRINK,
+                height / OBJECT_SHRINK,
+                if low > 0.9 { 255 } else { 0 },
+            ));
+        }
+        let span = high - low;
         let bytes: Vec<u8> = data
             .iter()
             .map(|&p| (((p - low) / span).clamp(0.0, 1.0) * 255.0 + 0.5) as u8)

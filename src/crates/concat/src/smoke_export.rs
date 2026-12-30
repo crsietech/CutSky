@@ -26,7 +26,8 @@ use crate::panes::Msg;
 use crate::panes::export::ExportMsg;
 use crate::panes::media_bin::MediaMsg;
 use crate::panes::start::StartMsg;
-use crate::ui::ExportPhase;
+use crate::ui::{ExportPhase, PreviewJobs};
+use slint::{ComponentHandle, Model};
 
 /// How long one step may take before the run fails on it. An export of a
 /// short clip on an emulator in software is well under a minute.
@@ -111,6 +112,11 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                     }),
                     Step::Watch => match studio.export.phase {
                         ExportPhase::Done => {
+                            let jobs=app.global::<PreviewJobs>();
+                            if jobs.get_active().iter().any(|job| job.label.as_str()=="Export"){
+                                fail("the preview still shows a finished export as running");
+                            }
+                            log::info!("smoke: preview result {} code {}",jobs.get_finished(), jobs.get_outcome());
                             let written = studio.export.written.clone();
                             let bytes = std::fs::metadata(&written).map(|meta| meta.len()).ok();
                             let secs = began.borrow().map_or(0.0, |at| at.elapsed().as_secs_f32());
@@ -150,6 +156,13 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                 }
                 drop(studio);
                 shell.studio.borrow().publish(&app, &shell.models);
+                if now == Step::Export && step.get() == Step::Watch
+                    && shell.studio.borrow().export.phase == ExportPhase::Running
+                    && !app.global::<PreviewJobs>().get_active().iter()
+                        .any(|job| job.label.as_str() == "Export" && (0..100).contains(&job.percent))
+                {
+                    fail("the preview did not receive export progress");
+                }
             });
         },
     );

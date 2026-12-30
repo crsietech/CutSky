@@ -554,6 +554,7 @@ fn motion(build: &mut Build, place: &str, value: &Value, kept: &mut Kept) -> Mot
         enter,
         exit,
         repeat,
+        ..Motion::default()
     }
 }
 

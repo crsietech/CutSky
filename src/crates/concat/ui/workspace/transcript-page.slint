@@ -120,6 +120,9 @@ export global Transcript {
     callback make-offered(index: int);
     callback make-short();
     callback make-shorts();
+    callback export-chapters();
+    callback find-repeats();
+    callback suggest-broll();
     callback cancel-framing();
     callback find-edited(text: string);
     callback find-next(forward: bool);
@@ -504,6 +507,27 @@ export component TranscriptPage inherits Rectangle {
                     label: I18n.t("transcript.makeAll");
                     enabled: Transcript.shorts.length > 0 && !Transcript.framing;
                     clicked => { Transcript.make-shorts(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("transcript.chapters");
+                    enabled: Transcript.lines.length > 0;
+                    clicked => { Transcript.export-chapters(); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("transcript.repeats");
+                    enabled: Transcript.lines.length > 0;
+                    clicked => { Transcript.find-repeats(); }
+                }
+                Button {
+                    horizontal-stretch: 1;
+                    label: I18n.t("transcript.broll");
+                    enabled: Transcript.lines.length > 0;
+                    clicked => { Transcript.suggest-broll(); }
                 }
             }
         }

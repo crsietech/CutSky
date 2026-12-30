@@ -123,7 +123,7 @@ impl Card {
         let name = format!(
             "{}-{:016x}.jpg",
             package.id(),
-            fingerprint(&drawing, moment)
+            fingerprint(&drawing, moment, custom_still_hash(dir))
         );
         Some(Card {
             id: package.id().to_owned(),
@@ -173,7 +173,7 @@ pub fn prune(dir: &Path, cards: &[Card]) {
 /// FNV-1a over everything a card is drawn from, so its name is the same on
 /// every run and every build: a kept card is found again, and a changed
 /// package is not mistaken for its old self.
-fn fingerprint(drawing: &Drawing, moment: f64) -> u64 {
+fn fingerprint(drawing: &Drawing, moment: f64, custom_still: u64) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for byte in bytes {
@@ -185,6 +185,9 @@ fn fingerprint(drawing: &Drawing, moment: f64) -> u64 {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     };
     feed(&EDITION.to_le_bytes());
+    if custom_still != 0 {
+        feed(&custom_still.to_le_bytes());
+    }
     feed(&WIDTH.to_le_bytes());
     feed(&HEIGHT.to_le_bytes());
     feed(&moment.to_le_bytes());
@@ -511,9 +514,29 @@ fn write_card(frame: &Frame, path: &Path) -> Result<(), String> {
     std::fs::rename(&part, path).map_err(|error| error.to_string())
 }
 
-/// The still, written into `dir` for a decoder to read, and its path. It is
-/// rewritten when it differs, so a build with a new still draws from it.
+/// Optional user-chosen card still placed beside the cached cards.
+pub const CUSTOM_STILL: &str = "custom-still.jpg";
+
+fn custom_still_hash(dir: &Path) -> u64 {
+    let Ok(bytes) = std::fs::read(dir.join(CUSTOM_STILL)) else {
+        return 0;
+    };
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h.max(1)
+}
+
+/// The still, written into `dir` for a decoder to read, and its path. When
+/// `custom-still.jpg` exists in `dir`, cards render from that photo instead
+/// of the built-in reference portrait.
 pub fn still_in(dir: &Path) -> Result<PathBuf, String> {
+    let custom = dir.join(CUSTOM_STILL);
+    if custom.is_file() {
+        return Ok(custom);
+    }
     let path = dir.join("still.jpg");
     if std::fs::read(&path).ok().as_deref() != Some(STILL) {
         std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;

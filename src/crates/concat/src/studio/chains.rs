@@ -237,6 +237,20 @@ impl Studio {
         });
     }
 
+    /// Resets every parameter, colour, wheel, curve and key on link `index`
+    /// back to its package's defaults, keeping its position and bypass state.
+    pub fn chain_reset(&mut self, audio: bool, index: i32) {
+        self.flush_commit();
+        self.chain_edit(audio, &[index], |chain, at| {
+            let entry = &mut chain[at[0]];
+            if entry.params.is_empty() {
+                return false;
+            }
+            entry.params.clear();
+            true
+        });
+    }
+
     /// Where each treatment stands across a batch of sounds, in
     /// [`TREATMENTS`] order (see [`treatment_state`]). Empty when the
     /// selection is not a batch of sounds.
@@ -588,6 +602,53 @@ impl Studio {
         });
     }
 
+    /// Resets every colour adjustment (knobs, wheels, curves and their keys)
+    /// on all selected gradable clips by removing the built-in adjust link.
+    pub fn adjust_reset(&mut self) {
+        self.flush_commit();
+        let ids = self.edit_targets();
+        if ids.is_empty() {
+            return;
+        }
+        let mut commands = Vec::new();
+        for id in &ids {
+            if !graded(self.kind_by(id)) {
+                continue;
+            }
+            let (Some(clip), Some(item)) = (self.clip(id), doc_view::parse::<ItemId>(id)) else {
+                continue;
+            };
+            let mut effects = doc_view::chain_owned(&clip.effects);
+            let before = effects.len();
+            effects.retain(|link| link.package != ADJUST_ID);
+            if effects.len() != before {
+                commands.push(Command::UpdateClip {
+                    item,
+                    patch: ItemPatch {
+                        effects: Some(effects),
+                        ..ItemPatch::default()
+                    },
+                });
+            }
+        }
+        let command = match commands.len() {
+            0 => return,
+            1 => commands.remove(0),
+            _ => Command::Batch { commands },
+        };
+        self.apply(command);
+        self.notify(&t("clipInspector.adjustResetNotice"), false);
+    }
+
+    /// One curve of the colour panel back to the straight diagonal, on the echo.
+    pub fn adjust_curve_reset(&mut self, key: &str) {
+        self.edit_adjust_link(|link, _| {
+            let mut params = doc_view::plain_params(link);
+            grading::clear_curve(&mut params, key);
+            doc_view::set_plain_params(link, &params);
+        });
+    }
+
     /// One point of one of the colour panel's curves, on the echo: moved,
     /// or put down when `point` is negative.
     pub fn adjust_curve_point(&mut self, key: &str, point: i32, x: f32, y: f32) {
@@ -658,6 +719,15 @@ impl Studio {
         self.edit_chain_link(index, |link| {
             let mut params = doc_view::plain_params(link);
             grading::remove_curve_point(&mut params, key, point);
+            doc_view::set_plain_params(link, &params);
+        });
+    }
+
+    /// One curve of the picture chain's link `index` back to the straight diagonal.
+    pub fn chain_curve_reset(&mut self, index: i32, key: &str) {
+        self.edit_chain_link(index, |link| {
+            let mut params = doc_view::plain_params(link);
+            grading::clear_curve(&mut params, key);
             doc_view::set_plain_params(link, &params);
         });
     }

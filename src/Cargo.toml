@@ -15,6 +15,7 @@ concat-stretch = { path = "crates/concat-stretch" }
 concat-render = { path = "crates/concat-render" }
 concat-export = { path = "crates/concat-export" }
 concat-host = { path = "crates/concat-host" }
+concat-stickers = { path = "crates/concat-stickers" }
 concat-api = { path = "crates/concat-api" }
 concat-server = { path = "crates/concat-server" }
 concat-mcp = { path = "crates/concat-mcp" }

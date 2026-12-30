@@ -220,6 +220,10 @@ impl Studio {
 
     fn beats_landed(&mut self, heard: HeardBeats) {
         self.beats_pending.remove(&heard.id);
+        if self.beats_pending.is_empty() {
+            self.activity
+                .record("Detect beats", if heard.beats.is_some() { 1 } else { 2 });
+        }
         match heard.beats {
             Some(beats) => {
                 self.beats.insert(heard.id, beats);
@@ -452,7 +456,7 @@ impl Studio {
     /// Every beat of the timeline's clips whose files' beats are asked
     /// for, in timeline seconds: what a dragged edge, a split or the
     /// playhead snaps to beside the cuts, when the timeline snaps.
-    pub(super) fn timeline_beats(&self) -> Vec<f64> {
+    pub(crate) fn timeline_beats(&self) -> Vec<f64> {
         doc_view::items(self.doc())
             .into_iter()
             .filter(|(_, clip)| !clip.sound.muted)

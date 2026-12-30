@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-dew-drops"
+name_key = "captionStyle.lyricDewDrops"
+[caption.names]
+en = "Dew Drops"
+[caption.samples]
+en = "Quiet rain\nover us"
+fr = "Pluie douce\nsur nous"
+ja = "静かな雨が\n降る"
+ur = "ہم پر\nہلکی بارش"
+zh-Hans = "细雨\n落下"
+
+[layout]
+chars_per_line = 24
+lines = 2
+words_per_line = 3
+max_seconds = 5.36
+
+[look]
+font_family = "Georgia"
+font_weight = 700
+case = "original"
+size = 0.95
+color = "#d2edff"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffffff"
+scale = 1.1
+[words.said]
+color = "#d2edff"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "blur-reveal"
+seconds = 0.26

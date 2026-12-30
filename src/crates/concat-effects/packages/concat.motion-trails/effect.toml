@@ -1,0 +1,33 @@
+format = 2
+
+[effect]
+id = "concat.motion-trails"
+name = "Motion Trails"
+version = 2
+kind = "effect"
+category = "Distort"
+order = 58
+intensity = "strength"
+aliases = ["motion-trails", "echo-trail"]
+description = "Directional ghosted echo trails radiating along the chosen motion angle."
+
+[[param]]
+key = "strength"
+label = "Strength"
+min = 0
+max = 100
+default = 45
+step = 1
+unit = "%"
+
+[[param]]
+key = "angle"
+label = "Angle"
+min = 0
+max = 360
+default = 0
+step = 1
+unit = "deg"
+
+[wgsl]
+entry = "effect.wgsl"

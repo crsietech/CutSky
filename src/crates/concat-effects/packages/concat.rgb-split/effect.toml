@@ -1,0 +1,33 @@
+format = 2
+
+[effect]
+id = "concat.rgb-split"
+name = "RGB Split"
+version = 2
+kind = "effect"
+category = "Distort"
+order = 55
+intensity = "offset"
+aliases = ["rgb-split", "color-split"]
+description = "Continuous horizontal/angled RGB channel separation across the frame."
+
+[[param]]
+key = "offset"
+label = "Offset"
+min = 0
+max = 30
+default = 8
+step = 1
+unit = "px"
+
+[[param]]
+key = "angle"
+label = "Angle"
+min = 0
+max = 360
+default = 0
+step = 1
+unit = "deg"
+
+[wgsl]
+entry = "effect.wgsl"

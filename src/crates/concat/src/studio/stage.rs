@@ -401,11 +401,16 @@ impl Studio {
     /// what is shown stays where it is and the rest of the source comes
     /// back around it.
     pub fn crop_reset(&mut self) {
-        let Some(id) = self.crop_candidate() else {
-            return;
-        };
         self.crop_shape = 0;
-        self.recrop_now(&id, crop::NONE);
+        if self.cropping().is_some() {
+            if let Some(id) = self.crop_candidate() {
+                self.recrop_now(&id, crop::NONE);
+            }
+            return;
+        }
+        for id in self.edit_targets() {
+            self.recrop_now(&id, crop::NONE);
+        }
     }
 
     /// One crop given to a picture in place, as a step of its own.
@@ -560,7 +565,9 @@ impl Studio {
             .stage_clips()
             .into_iter()
             .filter(|(shown, clip)| {
-                self.selection.iter().any(|held| held == shown) && !self.lane_locked(clip.lane)
+                self.selection.iter().any(|held| held == shown)
+                    && !self.lane_locked(clip.lane)
+                    && !clip.picture.locked
             })
             .map(|(shown, clip)| {
                 // A keyed clip is dragged from where its ride has it at
@@ -816,7 +823,7 @@ impl Studio {
                     }
                 }
                 self.stage_guides.clear();
-                if self.lanes.snap {
+                if self.lanes.snap && !self.free_clip_position {
                     // The same pull on both axes, in frame pixels: a
                     // hundredth of the long side, which is about eight
                     // pixels on a stage of the size a laptop gives it.
@@ -863,10 +870,11 @@ impl Studio {
                         }
                     }
                 }
+                let limit = if self.free_clip_position { 2.5 } else { 1.0 };
                 for origin in origins {
                     let (x, y) = (
-                        (origin.offset_x + dx).clamp(-1.0, 1.0),
-                        (origin.offset_y + dy).clamp(-1.0, 1.0),
+                        (origin.offset_x + dx).clamp(-limit, limit),
+                        (origin.offset_y + dy).clamp(-limit, limit),
                     );
                     self.echo_edit(&origin.clip, |clip| {
                         let at = at_playhead(clip, playhead);
@@ -889,7 +897,7 @@ impl Studio {
                     next = (next * 20.0).round() / 20.0;
                 }
                 self.stage_guides.clear();
-                if self.lanes.snap && *scale > 0.0 {
+                if self.lanes.snap && !self.free_clip_position && *scale > 0.0 {
                     // The edges pull to the same lines a move pulls to - the
                     // frame's, and every other picture's - but here the pull
                     // sets the size, not the place: the scale that lands the

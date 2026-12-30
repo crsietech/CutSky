@@ -642,8 +642,9 @@ fn a_duplicate_of_several_clips_is_one_undo_step() {
         assert_eq!(copy.lane, source.lane);
         assert_same_footage(&copy, source);
     }
-    assert!(near(doc_view::start_s(&copy_of(&tail)), 10.0));
-    assert!(near(doc_view::start_s(&copy_of(&third_clip)), 12.0));
+    for source in [&head, &tail, &third_clip] {
+        assert_eq!(copy_of(source).start - source.start, doc_view::dur(12.0));
+    }
     // Nothing on a lane covers anything else.
     for (index, (one_id, one)) in after.iter().enumerate() {
         for (two_id, two) in &after[index + 1..] {

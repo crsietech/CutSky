@@ -1,0 +1,51 @@
+# Music-video lyrics on a dark translucent pill: the sung word glows pink
+# with a magenta rim while the upcoming words stay softly dimmed.
+format = 1
+
+[caption]
+id = "concat.lyrics-glow"
+name_key = "captionStyle.lyricsGlow"
+[caption.names]
+en = "Lyrics Glow"
+
+[caption.samples]
+en = "Light up every\nline you sing"
+fr = "Illuminez chaque\nligne chantée"
+ja = "歌うたびに\n光る歌詞"
+ur = "ہر گائے ہوئے مصرعے کو\nروشن کریں"
+"zh-Hans" = "点亮你唱的\n每一句歌词"
+
+[layout]
+chars_per_line = 30
+lines = 2
+max_seconds = 4.5
+
+[look]
+font_family = "Montserrat"
+font_weight = 800
+size = 1.0
+color = "#ffffff"
+outline = "#090612"
+outline_width = 0.003
+shadow = true
+plate = "#0b081688"
+plate_radius = 0.35
+line_height = 1.28
+
+[words.upcoming]
+opacity = 0.32
+
+[words.spoken]
+color = "#ff5ec4"
+outline = "#ff2ea6"
+scale = 1.1
+
+[words.said]
+color = "#f5d0fe"
+
+[words.other_line]
+opacity = 0.38
+
+[motion]
+kind = "rise"
+seconds = 0.24

@@ -1,0 +1,46 @@
+format = 1
+
+[caption]
+id = "concat.floating-words"
+name_key = "captionStyle.floatingWords"
+[caption.names]
+en = "Floating Words"
+
+[caption.samples]
+en = "Dream softly\nabove the clouds"
+fr = "Rêve doucement\nau-dessus des nuages"
+ja = "雲の上で\nそっと夢見て"
+ur = "بادلوں کے اوپر\nنرمی سے خواب دیکھیں"
+"zh-Hans" = "在云端之上\n轻柔入梦"
+
+[layout]
+chars_per_line = 26
+lines = 2
+max_seconds = 4.0
+
+[look]
+font_family = "Pacifico"
+font_weight = 400
+size = 1.02
+color = "#fef9c3"
+case = "original"
+outline = "#1e1b4b"
+outline_width = 0.004
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.35
+
+[words.spoken]
+color = "#fde047"
+scale = 1.08
+
+[words.other_line]
+opacity = 0.5
+
+[motion]
+kind = "rise"
+seconds = 0.32
+intensity = 1.0
+easing = "ease-out"

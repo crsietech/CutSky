@@ -1,3 +1,26 @@
+<p align="center"><img src="assets/icons/cutsky.png" width="104" alt="CutSky"></p>
+
+# CutSky
+
+CutSky is an open-source desktop video editor developed and maintained by [Ramesh](https://github.com/crsietech).
+
+[Website](https://crsie.com) · [Contact](mailto:crsietech@gmail.com) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+CutSky is an independent fork of [Concat](https://github.com/jub0t/Concat), originally developed by Jareer Abdullah and contributors. The original copyright notices remain in the source. CutSky changes are © 2026 Ramesh and licensed under AGPL-3.0-or-later.
+
+## Windows build · 30 December 2026
+
+Run `CutSky.exe` from the extracted application folder with its DLLs in place, or use `CutSky-Setup.exe`. This unsigned test build has no automatic installer updates.
+
+In Remove BG, choose **Add object** or **Remove object**, mark the object in the preview, then apply the selection. Smart selection requires the brush model. Feathering fades inward and automatic edge cleanup also runs on custom selections.
+
+## Upstream documentation
+
+The following documentation describes the original Concat project. Its downloads, sponsors, support channels and release information refer to Concat.
+
+<details>
+<summary>Read the original Concat documentation</summary>
+
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
 </p>
@@ -65,6 +88,7 @@ Everything runs on your machine. Install it, drop in footage, cut. The AI models
 - 🗣️ **Text-to-speech + voice cloning.** A free local voice, or any voice from a few seconds of a recording. On the desktop.
 - 🧍 **Background removal, chroma key and masks.** People and objects cut out for you, a green screen that keys itself, and a stack of masks on every clip, each with its own mode and keyframes.
 - 🌀 **In, Out and Loop animations.** For clips, pictures, titles and shapes. Every one plays on its card before you pick it.
+- 🎨 **AI Sticker Studio ([docs/STICKER_STUDIO.md](docs/STICKER_STUDIO.md)).** 640+ built-in static & animated viral stickers across 31 categories, offline 27-preset procedural animator, ComfyUI / SD WebUI / Cloud AI sticker generation with 4 GB low-VRAM support, Lottie/SVG/alpha import & export, motion tracking, anchor pivots, and Smart Auto Stickers.
 - ✨ **100+ effects, filters and transitions, 25 sound effects.** Cinematic looks, shakes and impacts, retro, wipes, all live in the preview. A transition is a clip you move and trim like any other.
 - 🎞️ **Keyframes.** Position, scale, size, rotation, opacity, volume, effect parameters. Curve editor built in.
 - 🏃 **Speed ramps and curves.** Constant or drawn, smooth or straight. Freeze frames and reverse.
@@ -156,3 +180,5 @@ If you change text the interface shows, run `python3 scripts/locales.py` from th
 ## DMCA
 
 If you believe something in this repository, its releases, or a package or model it distributes infringes your copyright, email [jub0trd@gmail.com](mailto:jub0trd@gmail.com) with a description of the work you own, a link to where the infringing material appears here, your contact details, a statement that you believe in good faith the use is not authorised by you, your agent, or the law, and a statement, under penalty of perjury, that the notice is accurate and that you are the owner or authorised to act for the owner, signed with your physical or electronic signature; valid notices are acted on promptly, and anyone whose material is removed may send a counter-notice to the same address.
+
+</details>

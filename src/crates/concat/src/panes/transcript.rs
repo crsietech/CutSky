@@ -108,6 +108,12 @@ pub enum TranscriptMsg {
     MakeShort,
     /// Every short offered, made.
     MakeShorts,
+    /// Generates YouTube-compatible chapters (`chapters.txt`) via `smart_edit`.
+    ExportChapters,
+    /// Scans the transcript for repeated sentences / duplicate takes.
+    FindRepeats,
+    /// Suggests cutaway B-roll windows and keyword queries on long spans.
+    SuggestBRoll,
     /// How far the looking for people is.
     Framing(f32),
     /// What was found of who is in the shorts asked for.
@@ -245,7 +251,7 @@ pub struct TranscriptPane {
     paths: BTreeMap<Source, String>,
     /// Files that could not be read, so they are not asked again.
     failed: BTreeSet<Source>,
-    work: Work,
+    pub(crate) work: Work,
     cancel: Arc<AtomicBool>,
     /// Listen as soon as the model is here: it was fetched to.
     then_listen: bool,
@@ -496,6 +502,70 @@ impl TranscriptPane {
                 shorts.sort_by_key(|short| short.from);
                 self.make_shorts(&shorts, studio);
             }
+            TranscriptMsg::ExportChapters => {
+                let spans = self.smart_spans();
+                let chapters = concat_footage::smart_edit::generate_chapters(&spans, 15.0);
+                if chapters.is_empty() {
+                    studio.notify(&t("transcript.noTranscriptYet"), true);
+                } else {
+                    let body = chapters
+                        .iter()
+                        .map(|ch| {
+                            let s = ch.start.max(0.0).floor() as u64;
+                            format!("{:02}:{:02} {}", s / 60, s % 60, ch.title)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    if let Some(session) = studio.session.as_ref() {
+                        let out = std::path::PathBuf::from(session.path()).join("chapters.txt");
+                        match std::fs::write(&out, format!("{body}\n")) {
+                            Ok(()) => studio.notify(
+                                &format!("Wrote {} chapters to {}", chapters.len(), out.display()),
+                                false,
+                            ),
+                            Err(e) => studio.notify(&format!("Could not write chapters: {e}"), true),
+                        }
+                    } else {
+                        studio.notify(&format!("Found {} chapters", chapters.len()), false);
+                    }
+                }
+            }
+            TranscriptMsg::FindRepeats => {
+                let spans = self.smart_spans();
+                let repeats = concat_footage::smart_edit::detect_repeated_sentences(&spans, 4, 0.65);
+                if repeats.is_empty() {
+                    studio.notify("No repeated sentences found", false);
+                } else {
+                    let preview = repeats
+                        .iter()
+                        .take(3)
+                        .map(|r| format!("{:.1}s", r.remove_start))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    studio.notify(
+                        &format!("Found {} repeated take(s) near {preview}", repeats.len()),
+                        false,
+                    );
+                }
+            }
+            TranscriptMsg::SuggestBRoll => {
+                let spans = self.smart_spans();
+                let cues = concat_footage::smart_edit::suggest_broll(&spans, 5.0);
+                if cues.is_empty() {
+                    studio.notify("No long talking spans found for B-roll", false);
+                } else {
+                    let preview = cues
+                        .iter()
+                        .take(2)
+                        .map(|c| format!("{:.1}s ({})", c.start, c.query))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    studio.notify(
+                        &format!("Suggested {} B-roll cue(s): {preview}", cues.len()),
+                        false,
+                    );
+                }
+            }
             TranscriptMsg::Framing(done) => {
                 if let Some(asked) = &mut self.asked {
                     asked.progress = done;
@@ -579,6 +649,28 @@ impl TranscriptPane {
 
     /// Makes each of `shorts` a timeline of its own. In a frame that shows
     /// less than the picture, the people in it are looked for first.
+    fn smart_spans(&self) -> Vec<concat_footage::smart_edit::TranscriptSpan> {
+        self.lines
+            .iter()
+            .filter_map(|line| {
+                let first = line.words.first()?;
+                let last = line.words.last()?;
+                let text = line
+                    .words
+                    .iter()
+                    .map(|w| w.text.trim())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                (!text.is_empty()).then_some(concat_footage::smart_edit::TranscriptSpan {
+                    start: first.from.display_seconds(),
+                    end: last.to.display_seconds(),
+                    text,
+                })
+            })
+            .collect()
+    }
+
     fn make_shorts(&mut self, shorts: &[Moment], studio: &mut Studio) {
         let Some(sequence) = doc_view::showing(studio.committed()) else {
             return;

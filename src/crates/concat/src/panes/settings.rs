@@ -55,6 +55,10 @@ pub enum SettingsMsg {
     ShortcutResetAll,
     /// Show this run's log in the file manager.
     ShowLog,
+    /// Open the models folder (`all`, `transcriber`, `speech`, `cutout`).
+    OpenModelsFolder(String),
+    /// Delete downloaded cutout and enhance models from `cutout-models`.
+    ClearCutoutModels,
     LanguageChanged(i32),
     /// The log level's row: an index into [`LOG_LEVELS`].
     LogLevelChanged(i32),
@@ -183,7 +187,11 @@ impl ModelState {
             id: self.id.as_str().into(),
             name: self.name.as_str().into(),
             note: self.note.as_str().into(),
-            size: format!("{total:.0} MB").into(),
+            size: if self.id == concat_speech::tts::EDGE_TTS_ID {
+                "Online".into()
+            } else {
+                format!("{total:.0} MB").into()
+            },
             accuracy: self.accuracy,
             installed: self.installed,
             active: self.active && self.installed,
@@ -407,6 +415,34 @@ impl SettingsPane {
                 if let Err(error) = platform::reveal(&target.to_string_lossy()) {
                     studio.notify(&i18n::tf("settings.couldNotShowLog", &[&error]), true);
                 }
+            }
+            SettingsMsg::OpenModelsFolder(kind) => {
+                let target = match kind.as_str() {
+                    "transcriber" => studio.host.dirs.data.join("whisper-models"),
+                    "speech" => studio.host.dirs.data.join("tts-models"),
+                    "cutout" => studio.host.dirs.data.join("cutout-models"),
+                    _ => studio.host.dirs.data.clone(),
+                };
+                if let Err(error) = platform::open_folder(&target) {
+                    studio.notify(&error, true);
+                }
+            }
+            SettingsMsg::ClearCutoutModels => {
+                let cutout_dir = studio.host.dirs.data.join("cutout-models");
+                if cutout_dir.is_dir() {
+                    match clear_dir_contents(&cutout_dir) {
+                        Ok(removed) if removed > 0 => {
+                            log::info!("models: deleted {removed} cutout/enhance model entries");
+                            studio.notify(&t("settings.cutoutModelsDeleted"), false);
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            log::warn!("models: clearing cutout-models failed: {error}");
+                            studio.notify(&error, true);
+                        }
+                    }
+                }
+                self.refresh(studio);
             }
             SettingsMsg::LanguageChanged(index) => {
                 let index = index.max(0) as usize;
@@ -747,17 +783,9 @@ impl SettingsPane {
         }
     }
 
-    /// Asks GitHub for the releases on a worker; the answer comes back as
-    /// [`SettingsMsg::UpdatesFetched`].
+    // Upstream packages would replace this fork with the original editor.
     fn check_updates(&mut self) {
-        if self.checking {
-            return;
-        }
-        self.checking = true;
-        self.update_status = t("settings.checkingForUpdates");
-        spawn_long(updates::fetch_releases, |studio, _, _, result| {
-            studio.handle(Msg::Settings(SettingsMsg::UpdatesFetched(result)));
-        });
+        self.update_status = "Automatic updates are unavailable for this CutSky build.".into();
     }
 
     /// Fetches the chosen release's package for this machine on a worker,
@@ -1151,6 +1179,15 @@ impl SettingsPane {
                         concat_speech::tts::Family::Pocket => {
                             (t("settings.voiceQuick"), t("settings.voiceQuickNote"))
                         }
+                        concat_speech::tts::Family::OmniVoice => {
+                            (t("settings.voiceOmni"), t("settings.voiceOmniNote"))
+                        }
+                        concat_speech::tts::Family::PiperTe => {
+                            (t("settings.voicePiperTe"), t("settings.voicePiperTeNote"))
+                        }
+                        concat_speech::tts::Family::EdgeTts => {
+                            (t("settings.voiceEdgeTts"), t("settings.voiceEdgeTtsNote"))
+                        }
                         concat_speech::tts::Family::System => {
                             (model.label.clone(), model.blurb.clone())
                         }
@@ -1339,10 +1376,7 @@ impl SettingsPane {
             },
             server_local: is_loopback(&server_host),
             disk: {
-                let on_disk: Vec<&ModelState> = installed(&self.transcribers)
-                    .into_iter()
-                    .chain(installed(&self.voices))
-                    .collect();
+                let on_disk = installed(&self.transcribers);
                 let megabytes: f32 = on_disk.iter().map(|model| model.megabytes).sum();
                 tf(
                     "settings.installedMbOnDisk",
@@ -1350,6 +1384,49 @@ impl SettingsPane {
                 )
                 .into()
             },
+            speech_disk: {
+                let on_disk = installed(&self.voices);
+                let megabytes: f32 = on_disk.iter().map(|model| model.megabytes).sum();
+                tf(
+                    "settings.installedMbOnDisk",
+                    &[&on_disk.len(), &format!("{megabytes:.0}")],
+                )
+                .into()
+            },
+            models_folder: studio.host.dirs.data.to_string_lossy().as_ref().into(),
+            transcriber_folder: studio
+                .host
+                .dirs
+                .data
+                .join("whisper-models")
+                .to_string_lossy()
+                .as_ref()
+                .into(),
+            speech_folder: studio
+                .host
+                .dirs
+                .data
+                .join("tts-models")
+                .to_string_lossy()
+                .as_ref()
+                .into(),
+            models_storage: {
+                let whisper_mb = dir_size_bytes(&studio.host.dirs.data.join("whisper-models")) as f64 / 1_000_000.0;
+                let tts_mb = dir_size_bytes(&studio.host.dirs.data.join("tts-models")) as f64 / 1_000_000.0;
+                let cutout_mb = dir_size_bytes(&studio.host.dirs.data.join("cutout-models")) as f64 / 1_000_000.0;
+                let total_mb = whisper_mb + tts_mb + cutout_mb;
+                tf(
+                    "settings.modelsStorageSummary",
+                    &[
+                        &format!("{total_mb:.0}"),
+                        &format!("{whisper_mb:.0}"),
+                        &format!("{tts_mb:.0}"),
+                        &format!("{cutout_mb:.0}"),
+                    ],
+                )
+                .into()
+            },
+            has_cutout_models: dir_size_bytes(&studio.host.dirs.data.join("cutout-models")) > 0,
             version: env!("CARGO_PKG_VERSION").into(),
             update_status: self.update_status.as_str().into(),
             checking: self.checking,
@@ -1456,6 +1533,40 @@ const DOWNLOAD_SOURCE_NAMES: [&str; 5] = [
 /// A switch's state as the log says it.
 fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
+}
+
+/// Total size in bytes of files inside `dir` (0 when missing).
+fn dir_size_bytes(dir: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            total += dir_size_bytes(&path);
+        } else if let Ok(meta) = entry.metadata() {
+            total += meta.len();
+        }
+    }
+    total
+}
+
+/// Removes all files and subdirectories inside `dir` while keeping `dir`.
+fn clear_dir_contents(dir: &std::path::Path) -> Result<usize, String> {
+    let entries = std::fs::read_dir(dir).map_err(|e| e.to_string())?;
+    let mut count = 0usize;
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).map_err(|e| e.to_string())?;
+        } else {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        }
+        count += 1;
+    }
+    Ok(count)
 }
 
 const LOG_LEVELS: [log::LevelFilter; 5] = [
@@ -1581,6 +1692,20 @@ mod tests {
         let list = [model("a", true), model("b", false), model("c", true)];
         let ids: Vec<&str> = installed(&list).iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["a", "c"]);
+    }
+
+    #[test]
+    fn dir_size_and_clear_measure_and_empty_directory() {
+        let dir = std::env::temp_dir().join(format!("concat_settings_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("nested")).unwrap();
+        std::fs::write(dir.join("a.onnx"), vec![1u8; 128]).unwrap();
+        std::fs::write(dir.join("nested").join("b.onnx"), vec![2u8; 256]).unwrap();
+        assert_eq!(dir_size_bytes(&dir), 384);
+        assert_eq!(clear_dir_contents(&dir).unwrap(), 2);
+        assert!(dir.is_dir());
+        assert_eq!(dir_size_bytes(&dir), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

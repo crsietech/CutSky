@@ -12,7 +12,7 @@ import { FontPicker } from "font-picker.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Button } from "../primitives/modal.slint";
 import {
-    ColourField, HelpButton, InspectorFmt, Param, ParamFormat, SwitchRow,
+    ColourField, HelpButton, InspectorFmt, Param, ParamFormat, ResetButton, SwitchRow,
 } from "controls.slint";
 import {
     ClipField, ClipTextField, SelectedClipData, TextAlignment,
@@ -36,6 +36,8 @@ import {
 // fraction is what is stored, still.
 export component TextPanel inherits VerticalLayout {
     in property <SelectedClipData> selected;
+    in property <bool> free-clip-position: false;
+    callback set-free-clip-position(on: bool);
     /// The faces this build bundles.
     in property <[string]> families: ["Hanken Grotesk"];
 
@@ -51,6 +53,7 @@ export component TextPanel inherits VerticalLayout {
     callback reset-words();
     callback set-colour(field: ClipTextField, value: color);
     callback commit();
+    callback reset(section: string);
     /// The square beside the font picker: bring a font file of your own in.
     callback import-font();
     /// Keep this title's look for new titles and captions.
@@ -386,6 +389,9 @@ export component TextPanel inherits VerticalLayout {
             summary: root.selected.font-family + " · "
                 + InspectorFmt.format(ParamFormat.height, root.size) + " · "
                 + root.selected.fill-hex;
+            ResetButton {
+                reset => { root.reset("text-typography"); }
+            }
         }
 
         if typography.open: SectionBody {
@@ -690,6 +696,10 @@ export component TextPanel inherits VerticalLayout {
             collapsible: true;
             open: false;
             summary: InspectorFmt.format(ParamFormat.outline, root.stroke-width);
+            ResetButton {
+                dirty: root.stroke-width > 0;
+                reset => { root.reset("text-stroke"); }
+            }
         }
 
         if stroke.open: SectionBody {
@@ -748,6 +758,9 @@ export component TextPanel inherits VerticalLayout {
             summary: (root.selected.align == TextAlignment.right ? I18n.t("common.right")
                 : root.selected.align == TextAlignment.center ? I18n.t("textPanel.center") : I18n.t("common.left"))
                 + " · " + root.px(root.box-w) + " × " + root.px(root.box-h);
+            ResetButton {
+                reset => { root.reset("text-layout"); }
+            }
         }
 
         if layout.open: SectionBody {
@@ -857,14 +870,18 @@ export component TextPanel inherits VerticalLayout {
             collapsible: true;
             summary: InspectorFmt.format(ParamFormat.centred, root.offset-x)
                 + " · " + InspectorFmt.format(ParamFormat.centred, root.offset-y);
+            ResetButton {
+                dirty: Math.abs(root.offset-x) > 0.001 || Math.abs(root.offset-y) > 0.001;
+                reset => { root.reset("text-position"); }
+            }
         }
 
         if position.open: SectionBody {
         Param {
             label: I18n.t("textPanel.horizontal");
             value <=> root.offset-x;
-            minimum: -0.5;
-            maximum: 0.5;
+            minimum: root.free-clip-position ? -1.5 : -0.5;
+            maximum: root.free-clip-position ? 1.5 : 0.5;
             step: 0.005;
             default-value: 0;
             fmt: ParamFormat.centred;
@@ -876,14 +893,20 @@ export component TextPanel inherits VerticalLayout {
         Param {
             label: I18n.t("textPanel.vertical");
             value <=> root.offset-y;
-            minimum: -0.5;
-            maximum: 0.5;
+            minimum: root.free-clip-position ? -1.5 : -0.5;
+            maximum: root.free-clip-position ? 1.5 : 0.5;
             step: 0.005;
             default-value: 0;
             fmt: ParamFormat.centred;
             unit: "%";
             unit-scale: 100;
             changed(v) => { root.set(ClipField.offset-y, v); root.commit(); }
+        }
+
+        SwitchRow {
+            label: "Free clip position";
+            checked: root.free-clip-position;
+            toggled(on) => { root.set-free-clip-position(on); }
         }
         }
     }

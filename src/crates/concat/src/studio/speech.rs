@@ -72,6 +72,51 @@ impl Studio {
         }
     }
 
+    /// Saves the monitor's current frame as `cards/custom-still.jpg` (360×360)
+    /// and redraws every filter, effect, and transition card from it.
+    pub fn use_frame_for_cards(&mut self) {
+        let Some(buf) = self.monitor.image.to_rgba8() else {
+            self.notify(&t("studio.noFrameForCards"), true);
+            return;
+        };
+        let Some(src) = image::RgbaImage::from_raw(buf.width(), buf.height(), buf.as_bytes().to_vec()) else {
+            self.notify(&t("studio.noFrameForCards"), true);
+            return;
+        };
+        let resized = image::imageops::resize(
+            &src,
+            concat_host::cards::WIDTH,
+            concat_host::cards::HEIGHT,
+            image::imageops::FilterType::Triangle,
+        );
+        let rgb = image::DynamicImage::ImageRgba8(resized).to_rgb8();
+        let dir = Self::cards_dir(&self.host.dirs);
+        if let Err(error) = std::fs::create_dir_all(&dir) {
+            self.notify(&error.to_string(), true);
+            return;
+        }
+        let path = dir.join(concat_host::cards::CUSTOM_STILL);
+        if let Err(error) = rgb.save_with_format(&path, image::ImageFormat::Jpeg) {
+            self.notify(&error.to_string(), true);
+            return;
+        }
+        self.look_art.borrow_mut().clear();
+        self.plan_cards();
+        self.notify(&t("studio.cardsUsingCurrentFrame"), false);
+    }
+
+    /// Removes any custom preview photo so filter/effect cards return to the
+    /// default reference portrait.
+    pub fn reset_cards_still(&mut self) {
+        let path = Self::cards_dir(&self.host.dirs).join(concat_host::cards::CUSTOM_STILL);
+        if path.is_file() {
+            let _ = std::fs::remove_file(&path);
+        }
+        self.look_art.borrow_mut().clear();
+        self.plan_cards();
+        self.notify(&t("studio.cardsResetToDefault"), false);
+    }
+
     /// Rebuilds the catalogue from the built-ins and the packages in
     /// `AppDirs::effects`, and says in the window what would not load: the first
     /// reason and how many more, with every reason in the log, so an

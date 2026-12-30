@@ -1,0 +1,54 @@
+format = 1
+
+[caption]
+id = "concat.dynamic-typo"
+name_key = "captionStyle.dynamicTypo"
+[caption.names]
+en = "Dynamic Typography"
+
+[caption.samples]
+en = "BOLD MOVES\nWIN BIG"
+fr = "AUDACE PURE\nGRAND SUCCÈS"
+ja = "大胆な動きで\n大きく勝つ"
+ur = "دلیر قدم\nبڑی جیت"
+"zh-Hans" = "大胆行动\n赢得精彩"
+
+[layout]
+chars_per_line = 22
+lines = 2
+words_per_line = 3
+max_seconds = 2.6
+
+[look]
+font_family = "Montserrat"
+font_weight = 900
+size = 1.16
+color = "#f8fafc"
+case = "upper"
+outline = "#0f172a"
+outline_width = 0.008
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.5
+
+[words.spoken]
+color = "#facc15"
+scale = 1.24
+
+[words.keyword]
+color = "#f43f5e"
+
+[words.other_line]
+opacity = 0.55
+
+[motion]
+kind = "rotate"
+seconds = 0.22
+intensity = 0.9
+easing = "spring"
+
+[variety]
+spoken_colors = ["#facc15", "#38bdf8", "#f43f5e"]
+order = "shuffle"

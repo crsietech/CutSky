@@ -1,0 +1,49 @@
+format = 1
+
+[caption]
+id = "concat.handwritten"
+name_key = "captionStyle.handwritten"
+[caption.names]
+en = "Handwritten"
+
+[caption.samples]
+en = "Notes written\nfrom the heart"
+fr = "Des mots écrits\navec le cœur"
+ja = "心を込めて\n書いたメモ"
+ur = "دل سے لکھے\nہوئے نوٹس"
+"zh-Hans" = "用心写下的\n手写笔记"
+
+[layout]
+chars_per_line = 28
+lines = 2
+max_seconds = 4.0
+
+[look]
+font_family = "Caveat Brush"
+font_weight = 400
+size = 1.12
+color = "#fef3c7"
+case = "original"
+outline = "#292524"
+outline_width = 0.005
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.45
+
+[words.spoken]
+color = "#fb923c"
+scale = 1.08
+
+[words.keyword]
+color = "#f43f5e"
+
+[words.other_line]
+opacity = 0.5
+
+[motion]
+kind = "letter-by-letter"
+seconds = 0.26
+intensity = 0.95
+easing = "ease-out"

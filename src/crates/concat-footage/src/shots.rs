@@ -41,9 +41,13 @@ use std::sync::atomic::AtomicBool;
 
 use concat_core::Halt;
 use concat_core::frame::{BYTES_PER_PIXEL, Frame};
+use concat_doc::commands::{Command, MIN_LEN, plays};
+use concat_doc::model::{ItemId, Model};
+use concat_doc::{TICKS_PER_SECOND, Tick};
 use concat_host::dirs::AppDirs;
 use serde::{Deserialize, Serialize};
 
+use crate::edits::window;
 use crate::picture::{self, Reading, Stretch, Watch};
 use crate::store::{Fact, Key, Store};
 
@@ -139,6 +143,57 @@ impl Shots {
         Ok(shots)
     }
 
+    /// The shots of a file's picture from its second `from` to `to`, for
+    /// splitting or analysing one trimmed clip without reading the whole
+    /// recording. Read from the store when the stretch, or the whole file,
+    /// was looked at before.
+    pub fn within(
+        dirs: &AppDirs,
+        path: &Path,
+        (from, to): (f64, f64),
+        threads: usize,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<Shots, Halt> {
+        let store = Store::open(dirs);
+        let key = Key::of(path)?;
+        let ms = |t: f64| (t * 1000.0).round() as i64;
+        let part = format!("0@{}-{}", ms(from), ms(to));
+        for name in ["0", &*part] {
+            if let Some(known) = store.get(&key, name) {
+                return Ok(known);
+            }
+        }
+        let begun = std::time::Instant::now();
+        let (reading, seconds) = Reading::of(path, SIDE, threads)?;
+        let stretch = Stretch {
+            from,
+            to,
+            start: (from - picture::CONTEXT).max(0.0),
+            end: to + picture::CONTEXT,
+        };
+        let glimpses = picture::read(
+            path,
+            reading,
+            &[stretch],
+            (to - from).max(0.0),
+            &Spotter::new,
+            cancel,
+            progress,
+        )?
+        .pop()
+        .ok_or_else(|| Halt::from("a stretch went unread"))?;
+        let shots = Shots::from_seen(&glimpses, seconds);
+        log::info!(
+            "footage: {} of picture looked at in {}: {} shots",
+            concat_log::span(std::time::Duration::from_secs_f64((to - from).max(0.0))),
+            concat_log::span(begun.elapsed()),
+            shots.shots.len(),
+        );
+        store.put(&key, &part, &shots);
+        Ok(shots)
+    }
+
     /// Looks at a file through, without the store.
     pub fn find(
         path: &Path,
@@ -202,6 +257,156 @@ impl Shots {
     pub fn shot_at(&self, at: f64) -> Option<&Shot> {
         let index = self.shots.partition_point(|shot| shot.to <= at);
         self.shots.get(index).filter(|shot| shot.from <= at)
+    }
+}
+
+/// Rules for turning detected shot boundaries into timeline splits
+/// (CapCut-style auto split / scene split).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplitOptions {
+    /// Shortest piece left on either side of a cut, in timeline seconds.
+    pub min_shot: f64,
+    /// Split across fades to or from black.
+    pub include_fades: bool,
+    /// Split at the midpoint of dissolves.
+    pub include_dissolves: bool,
+}
+
+impl Default for SplitOptions {
+    fn default() -> Self {
+        Self {
+            min_shot: 0.4,
+            include_fades: true,
+            include_dissolves: true,
+        }
+    }
+}
+
+/// The timeline ticks where `item` should be split according to `shots`,
+/// snapped to the sequence's frame grid and filtered by `options`.
+///
+/// Returned in **descending** timeline order so applying
+/// [`Command::SplitClips`] repeatedly to `item` always cuts the remaining
+/// head without having to predict newly minted tail ids.
+pub fn split_points(model: &Model, item: ItemId, shots: &Shots, options: SplitOptions) -> Vec<Tick> {
+    let Some(clip) = model.items.get(item) else {
+        return Vec::new();
+    };
+    let Some(end) = clip.end() else {
+        return Vec::new();
+    };
+    let Some((src_from, src_to)) = window(clip) else {
+        return Vec::new();
+    };
+    let rate = model
+        .lanes
+        .get(clip.lane)
+        .and_then(|lane| model.sequences.get(lane.sequence))
+        .map(|seq| seq.frame.rate);
+    let min_gap = ((options.min_shot.max(0.0) * TICKS_PER_SECOND as f64).round() as i64)
+        .max(MIN_LEN.get() + 1);
+
+    let mut raw: Vec<Tick> = Vec::new();
+    for cut in &shots.cuts {
+        let wanted = match cut.kind {
+            Change::Cut => true,
+            Change::Fade => options.include_fades,
+            Change::Dissolve => options.include_dissolves,
+        };
+        if !wanted || cut.at <= src_from || cut.at >= src_to {
+            continue;
+        }
+        let Some(tick) = Tick::from_display_seconds(cut.at) else {
+            continue;
+        };
+        // Map a tiny span starting at the cut through `plays`, which handles
+        // trims, linear speed, speed curves, and reverse consistently.
+        let Some(probe_end) = Tick::from_display_seconds((cut.at + 0.001).min(src_to + 0.001))
+        else {
+            continue;
+        };
+        let Some((mapped_start, mapped_end)) = plays(clip, tick, probe_end) else {
+            continue;
+        };
+        // When reversed, `cut.at` sits at the later end of the mapped span.
+        let at = match &clip.content {
+            concat_doc::model::Content::Media(media) if time_reversed(&media.time) => mapped_end,
+            _ => mapped_start,
+        };
+        let snapped = match rate {
+            Some(rate) => snap_to_frame(at, rate),
+            None => at,
+        };
+        if snapped.get() > clip.start.get() + min_gap && snapped.get() < end.get() - min_gap {
+            raw.push(snapped);
+        }
+    }
+
+    raw.sort();
+    raw.dedup();
+    let mut kept: Vec<Tick> = Vec::new();
+    for at in raw {
+        if kept
+            .last()
+            .is_none_or(|prev| at.get().saturating_sub(prev.get()) >= min_gap)
+        {
+            kept.push(at);
+        }
+    }
+    kept.reverse();
+    kept
+}
+
+/// One atomic undoable command that splits `item` at every detected scene
+/// boundary allowed by `options`, or `None` if no cut falls inside `item`.
+pub fn split_command(
+    model: &Model,
+    item: ItemId,
+    shots: &Shots,
+    options: SplitOptions,
+) -> Option<Command> {
+    let points = split_points(model, item, shots, options);
+    match points.as_slice() {
+        [] => None,
+        [at] => Some(Command::SplitClips {
+            items: vec![item],
+            at: *at,
+        }),
+        many => Some(Command::Batch {
+            commands: many
+                .iter()
+                .map(|at| Command::SplitClips {
+                    items: vec![item],
+                    at: *at,
+                })
+                .collect(),
+        }),
+    }
+}
+
+/// Whether a clip's time map plays source backwards.
+fn time_reversed(map: &concat_doc::model::TimeMap) -> bool {
+    match map {
+        concat_doc::model::TimeMap::Linear { speed, .. } => speed.num() < 0,
+        concat_doc::model::TimeMap::Keyed { first, rest, .. } => {
+            rest.last().is_some_and(|(_, last)| last.source < first.source)
+        }
+        concat_doc::model::TimeMap::Unknown(_) => false,
+    }
+}
+
+/// Snaps `at` to the nearest frame boundary of `rate`.
+fn snap_to_frame(at: Tick, rate: concat_doc::Rate) -> Tick {
+    let Some(index) = rate.frame_at(at) else {
+        return at;
+    };
+    let (Some(lo), Some(hi)) = (rate.frame_start(index), rate.frame_start(index + 1)) else {
+        return at;
+    };
+    if at.get().saturating_sub(lo.get()) <= hi.get().saturating_sub(at.get()) {
+        lo
+    } else {
+        hi
     }
 }
 
@@ -1691,5 +1896,149 @@ mod tests {
         let stopped = Shots::find(&file, 2, &AtomicBool::new(true), &mut |_| {});
         assert_eq!(stopped, Err(Halt::Cancelled));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn split_command_cuts_scenes_across_speed_and_reverse_in_one_batch() {
+        use concat_doc::commands::{made, speed_from_decimal};
+        use concat_doc::model::{Media, MediaKind, SequenceId};
+        use concat_doc::{AnyId, Document, TickLen};
+
+        let apply = |doc: &mut Document<Model>, cmd: &Command| -> Option<AnyId> {
+            let (after, applied) = made(doc, cmd).expect("command applies");
+            *doc = after;
+            applied.created
+        };
+        let make_shots = || Shots {
+            seconds: 10.0,
+            cuts: vec![
+                Cut {
+                    at: 2.0,
+                    kind: Change::Cut,
+                    span: (2.0, 2.0),
+                },
+                Cut {
+                    at: 2.15,
+                    kind: Change::Cut,
+                    span: (2.15, 2.15),
+                },
+                Cut {
+                    at: 5.0,
+                    kind: Change::Fade,
+                    span: (4.8, 5.2),
+                },
+                Cut {
+                    at: 8.0,
+                    kind: Change::Dissolve,
+                    span: (7.7, 8.3),
+                },
+            ],
+            shots: Vec::new(),
+        };
+
+        let build_doc = |speed: f64| -> (Document<Model>, ItemId) {
+            let mut doc = Document::new();
+            let _seq: SequenceId = apply(&mut doc, &Command::AddTimeline)
+                .unwrap()
+                .typed()
+                .unwrap();
+            let media = apply(
+                &mut doc,
+                &Command::AddMedia {
+                    media: Media {
+                        path: "reel.mp4".into(),
+                        name: "reel.mp4".into(),
+                        kind: MediaKind::Video,
+                        length: TickLen::new(10 * TICKS_PER_SECOND),
+                        ..Media::default()
+                    },
+                },
+            )
+            .unwrap()
+            .typed()
+            .unwrap();
+            let clip: ItemId = apply(
+                &mut doc,
+                &Command::AddClipAtFirstFree {
+                    media,
+                    start: Tick::ZERO,
+                },
+            )
+            .unwrap()
+            .typed()
+            .unwrap();
+            if (speed - 1.0).abs() > 1e-9 {
+                apply(
+                    &mut doc,
+                    &Command::SetClipSpeed {
+                        item: clip,
+                        speed: speed_from_decimal(speed).unwrap(),
+                        ripple: false,
+                    },
+                );
+            }
+            (doc, clip)
+        };
+
+        let shots = make_shots();
+
+        // 1x: 2.15s is suppressed by min_shot=0.4s -> 3 cuts -> 4 clips.
+        let (mut doc, clip) = build_doc(1.0);
+        let cmd = split_command(doc.tables(), clip, &shots, SplitOptions::default()).unwrap();
+        apply(&mut doc, &cmd);
+        let mut starts: Vec<f64> = doc
+            .tables()
+            .items
+            .iter()
+            .map(|(_, item)| item.start.display_seconds())
+            .collect();
+        starts.sort_by(f64::total_cmp);
+        assert_eq!(starts.len(), 4, "{starts:?}");
+        assert!((starts[1] - 2.0).abs() < 0.05, "{starts:?}");
+        assert!((starts[2] - 5.0).abs() < 0.05, "{starts:?}");
+        assert!((starts[3] - 8.0).abs() < 0.05, "{starts:?}");
+
+        // Fades & dissolves off -> only the hard cut at 2.0s.
+        let (mut doc, clip) = build_doc(1.0);
+        let hard_only = SplitOptions {
+            min_shot: 0.4,
+            include_fades: false,
+            include_dissolves: false,
+        };
+        let cmd = split_command(doc.tables(), clip, &shots, hard_only).unwrap();
+        apply(&mut doc, &cmd);
+        assert_eq!(doc.tables().items.len(), 2);
+
+        // 2x speed: 2s -> 1s, 5s -> 2.5s, 8s -> 4s.
+        let (mut doc, clip) = build_doc(2.0);
+        let cmd = split_command(doc.tables(), clip, &shots, SplitOptions::default()).unwrap();
+        apply(&mut doc, &cmd);
+        let mut starts: Vec<f64> = doc
+            .tables()
+            .items
+            .iter()
+            .map(|(_, item)| item.start.display_seconds())
+            .collect();
+        starts.sort_by(f64::total_cmp);
+        assert_eq!(starts.len(), 4, "{starts:?}");
+        assert!((starts[1] - 1.0).abs() < 0.05, "{starts:?}");
+        assert!((starts[2] - 2.5).abs() < 0.05, "{starts:?}");
+        assert!((starts[3] - 4.0).abs() < 0.05, "{starts:?}");
+
+        // Reversed: 8s -> 2s, 5s -> 5s, 2s -> 8s.
+        let (mut doc, clip) = build_doc(-1.0);
+        let cmd = split_command(doc.tables(), clip, &shots, SplitOptions::default()).unwrap();
+        apply(&mut doc, &cmd);
+        let mut starts: Vec<f64> = doc
+            .tables()
+            .items
+            .iter()
+            .map(|(_, item)| item.start.display_seconds())
+            .collect();
+        starts.sort_by(f64::total_cmp);
+        assert_eq!(starts.len(), 4, "{starts:?}");
+        assert!((starts[1] - 2.0).abs() < 0.05, "{starts:?}");
+        assert!((starts[2] - 5.0).abs() < 0.05, "{starts:?}");
+        assert!((starts[3] - 8.0).abs() < 0.05, "{starts:?}");
     }
 }

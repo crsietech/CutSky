@@ -54,6 +54,7 @@ mod close_gate_tests;
 mod panes;
 mod prefs;
 mod presets;
+mod scopes;
 mod smoke_export;
 mod source;
 mod speed_ramp;
@@ -1109,6 +1110,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.speech_from_dock();
         state.remember_layout_soon();
     }));
+    editor.on_dock_reset(|| {
+        Shell::with(|shell, app| {
+            shell.studio.borrow_mut().reset_layout();
+            sync_full_screen(&app, &mut shell.studio.borrow_mut());
+            shell.studio.borrow_mut().refresh_art();
+            shell.studio.borrow().publish(&app, &shell.models);
+        });
+    });
     editor.on_divider_pressed(on_dock!(|state, index: i32| {
         let index = index.max(0) as usize;
         state.divider_press = match (state.split_ratio(index), state.split_extent(index)) {
@@ -1317,6 +1326,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_snap_changed(on_window!(|state, snap: bool| {
         state.handle(Msg::Timeline(TimelineMsg::SnapChanged(snap)));
+    }));
+    editor.on_set_apply_all_sections(on_window!(|state, on: bool| {
+        state.apply_all_sections = on;
+    }));
+    editor.on_set_free_clip_position(on_window!(|state, on: bool| {
+        state.free_clip_position = on;
     }));
     editor.on_magnetic_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Timeline(TimelineMsg::MagneticChanged(on)));
@@ -1692,6 +1707,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_chain_remove(on_window!(|state, audio: bool, index: i32| {
         state.chain_remove(audio, index);
     }));
+    editor.on_chain_reset(on_window!(|state, audio: bool, index: i32| {
+        state.chain_reset(audio, index);
+    }));
     editor.on_treatment_batch(on_window!(|state, id: SharedString, on: bool| {
         state.treatment_batch(&id, on);
     }));
@@ -1716,6 +1734,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_adjust_set(on_lanes!(|state, key: SharedString, value: f32| {
         state.adjust_set(key.as_str(), value);
     }));
+    editor.on_adjust_reset(on_window!(|state| {
+        state.adjust_reset();
+    }));
+    editor.on_clip_reset(on_window!(|state, section: SharedString| {
+        state.clip_reset(section.as_str());
+    }));
     editor.on_curve_point(on_lanes!(|state,
                                      entry: i32,
                                      key: SharedString,
@@ -1737,6 +1761,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
         }
     ));
+    editor.on_curve_reset(on_lanes!(|state, entry: i32, key: SharedString| {
+        if entry < 0 {
+            state.adjust_curve_reset(key.as_str());
+        } else {
+            state.chain_curve_reset(entry, key.as_str());
+        }
+    }));
 
     // ── the monitor ──
     editor.on_seek(on_lanes!(|state, seconds: f32| {
@@ -1909,6 +1940,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_make_shorts(on_window!(|state| {
             state.handle(Msg::Transcript(M::MakeShorts));
         }));
+        page.on_export_chapters(on_window!(|state| {
+            state.handle(Msg::Transcript(M::ExportChapters));
+        }));
+        page.on_find_repeats(on_window!(|state| {
+            state.handle(Msg::Transcript(M::FindRepeats));
+        }));
+        page.on_suggest_broll(on_window!(|state| {
+            state.handle(Msg::Transcript(M::SuggestBRoll));
+        }));
         page.on_find_edited(on_window!(|state, text: SharedString| {
             state.handle(Msg::Transcript(M::Find(text.to_string())));
         }));
@@ -1916,11 +1956,274 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.handle(Msg::Transcript(M::FindNext(forward)));
         }));
     }
-    app.global::<crate::ui::CaptionStyles>()
-        .on_picked(on_window!(|state, id: SharedString| {
+    {
+        use crate::panes::motion::MotionMsg as M;
+        let page = app.global::<crate::ui::Motion>();
+        page.on_shown(on_window!(|state, on: bool| {
+            state.handle(Msg::Motion(M::Shown(on)));
+        }));
+        page.on_engine_changed(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Motion(M::EngineChanged(index)));
+            }
+        }));
+        page.on_preset_changed(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Motion(M::PresetChanged(index)));
+            }
+        }));
+        page.on_title_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Motion(M::TitleEdited(text.to_string())));
+        }));
+        page.on_subtitle_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Motion(M::SubtitleEdited(text.to_string())));
+        }));
+        page.on_accent_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Motion(M::AccentEdited(text.to_string())));
+        }));
+        page.on_theme_changed(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Motion(M::ThemeChanged(index)));
+            }
+        }));
+        page.on_duration_changed(on_window!(|state, seconds: f32| {
+            state.handle(Msg::Motion(M::DurationChanged(seconds)));
+        }));
+        page.on_transparent_changed(on_window!(|state, on: bool| {
+            state.handle(Msg::Motion(M::TransparentChanged(on)));
+        }));
+        page.on_custom_path_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Motion(M::CustomPathEdited(text.to_string())));
+        }));
+        page.on_composition_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Motion(M::CompositionEdited(text.to_string())));
+        }));
+        page.on_browse_source(on_window!(|state| {
+            state.handle(Msg::Motion(M::BrowseSource));
+        }));
+        page.on_render_to_timeline(on_window!(|state| {
+            state.handle(Msg::Motion(M::RenderToTimeline));
+        }));
+        page.on_cancel(on_window!(|state| {
+            state.handle(Msg::Motion(M::Cancel));
+        }));
+        page.on_refresh_tools(on_window!(|state| {
+            state.handle(Msg::Motion(M::RefreshTools));
+        }));
+        page.on_open_skills_folder(on_window!(|state| {
+            state.handle(Msg::Motion(M::OpenSkillsFolder));
+        }));
+    }
+    {
+        use crate::panes::stickers::StickersMsg as S;
+        let page = app.global::<crate::ui::Stickers>();
+        page.on_init_page(on_window!(|state| {
+            state.handle(Msg::Stickers(S::InitPage));
+        }));
+        page.on_refresh_remote(on_window!(|state| {
+            state.handle(Msg::Stickers(S::RefreshRemote));
+        }));
+        page.on_hover_sticker(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::HoverChanged(id.to_string())));
+        }));
+        page.on_view_tab_changed(on_window!(|state, tab: i32| {
+            state.handle(Msg::Stickers(S::ViewTabChanged(tab)));
+        }));
+        page.on_query_changed(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Stickers(S::QueryChanged(text.to_string())));
+        }));
+        page.on_category_changed(on_window!(|state, i: i32| {
+            if let Ok(i) = usize::try_from(i) {
+                state.handle(Msg::Stickers(S::CategoryChanged(i)));
+            }
+        }));
+        page.on_filter_changed(on_window!(|state, m: i32| {
+            if let Ok(m) = usize::try_from(m) {
+                state.handle(Msg::Stickers(S::FilterChanged(m)));
+            }
+        }));
+        page.on_thumb_size_changed(on_window!(|state, s: i32| {
+            if let Ok(s) = usize::try_from(s) {
+                state.handle(Msg::Stickers(S::ThumbSizeChanged(s)));
+            }
+        }));
+        page.on_place_sticker(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::PlaceSticker(id.to_string())));
+        }));
+        page.on_toggle_favorite(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::ToggleFavorite(id.to_string())));
+        }));
+        page.on_open_in_animator(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::OpenInAnimator(id.to_string())));
+        }));
+        page.on_export_sticker(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::ExportSticker(id.to_string())));
+        }));
+        page.on_delete_custom(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::DeleteCustom(id.to_string())));
+        }));
+        page.on_add_to_pack(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::AddToPack(id.to_string())));
+        }));
+        page.on_create_pack(on_window!(|state, name: SharedString| {
+            state.handle(Msg::Stickers(S::CreatePack(name.to_string())));
+        }));
+        page.on_rename_pack(on_window!(|state, pid: SharedString, name: SharedString| {
+            state.handle(Msg::Stickers(S::RenamePack(pid.to_string(), name.to_string())));
+        }));
+        page.on_import_pack(on_window!(|state| {
+            state.handle(Msg::Stickers(S::ImportPack));
+        }));
+        page.on_export_pack(on_window!(|state, pid: SharedString| {
+            state.handle(Msg::Stickers(S::ExportPack(pid.to_string())));
+        }));
+        page.on_ai_provider_changed(on_window!(|state, i: i32| {
+            if let Ok(i) = usize::try_from(i) {
+                state.handle(Msg::Stickers(S::AiProviderChanged(i)));
+            }
+        }));
+        page.on_ai_endpoint_edited(on_window!(|state, s: SharedString| {
+            state.handle(Msg::Stickers(S::AiEndpointEdited(s.to_string())));
+        }));
+        page.on_ai_api_key_edited(on_window!(|state, s: SharedString| {
+            state.handle(Msg::Stickers(S::AiApiKeyEdited(s.to_string())));
+        }));
+        page.on_ai_model_edited(on_window!(|state, s: SharedString| {
+            state.handle(Msg::Stickers(S::AiModelEdited(s.to_string())));
+        }));
+        page.on_ai_probe(on_window!(|state| {
+            state.handle(Msg::Stickers(S::AiProbe));
+        }));
+        page.on_ai_browse_reference(on_window!(|state| {
+            state.handle(Msg::Stickers(S::AiBrowseReference));
+        }));
+        page.on_ai_clear_reference(on_window!(|state| {
+            state.handle(Msg::Stickers(S::AiClearReference));
+        }));
+        page.on_ai_generate({
+            let aw = app.as_weak();
+            on_window!(|state| {
+                if let Some(app) = aw.upgrade() {
+                    let ui = app.global::<crate::ui::Stickers>();
+                    state.stickers.ai_style = usize::try_from(ui.get_ai_style()).unwrap_or(0);
+                    state.stickers.ai_prompt = ui.get_ai_prompt().to_string();
+                    state.stickers.ai_negative = ui.get_ai_negative().to_string();
+                    state.stickers.ai_transparent = ui.get_ai_transparent();
+                    state.stickers.ai_shadow = ui.get_ai_shadow();
+                    state.stickers.ai_glow = ui.get_ai_glow();
+                    state.stickers.ai_resolution = usize::try_from(ui.get_ai_resolution()).unwrap_or(1);
+                    state.stickers.ai_variations = usize::try_from(ui.get_ai_variations()).unwrap_or(1);
+                    state.stickers.ai_seed = ui.get_ai_seed().to_string();
+                }
+                state.handle(Msg::Stickers(S::AiGenerate));
+            })
+        });
+        page.on_ai_cancel(on_window!(|state| {
+            state.handle(Msg::Stickers(S::AiCancel));
+        }));
+        page.on_ai_save_result(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::AiSaveResult(id.to_string())));
+        }));
+        {
+            let sync_anim = |aw: &slint::Weak<crate::ui::App>, state: &mut Studio| {
+                if let Some(app) = aw.upgrade() {
+                    let ui = app.global::<crate::ui::Stickers>();
+                    state.stickers.anim_preset = usize::try_from(ui.get_anim_preset()).unwrap_or(0);
+                    state.stickers.anim_duration = ui.get_anim_duration();
+                    state.stickers.anim_intensity = ui.get_anim_intensity();
+                    state.stickers.anim_fps = usize::try_from(ui.get_anim_fps()).unwrap_or(1);
+                    state.stickers.anim_playback = usize::try_from(ui.get_anim_playback()).unwrap_or(0);
+                    state.stickers.anim_export_fmt = usize::try_from(ui.get_anim_export_fmt()).unwrap_or(2);
+                }
+            };
+            let aw1 = app.as_weak();
+            page.on_anim_render_preview(on_window!(|state| {
+                sync_anim(&aw1, &mut state);
+                state.handle(Msg::Stickers(S::AnimRenderPreview));
+            }));
+            let aw2 = app.as_weak();
+            page.on_anim_save_custom(on_window!(|state| {
+                sync_anim(&aw2, &mut state);
+                state.handle(Msg::Stickers(S::AnimSaveCustom));
+            }));
+            let aw3 = app.as_weak();
+            page.on_anim_add_timeline(on_window!(|state| {
+                sync_anim(&aw3, &mut state);
+                state.handle(Msg::Stickers(S::AnimAddTimeline));
+            }));
+            let aw4 = app.as_weak();
+            page.on_anim_export_file(on_window!(|state| {
+                sync_anim(&aw4, &mut state);
+                state.handle(Msg::Stickers(S::AnimExportFile));
+            }));
+        }
+        page.on_maker_import_file(on_window!(|state| {
+            state.handle(Msg::Stickers(S::MakerImportFile));
+        }));
+        page.on_maker_capture_frame(on_window!(|state| {
+            state.handle(Msg::Stickers(S::MakerCaptureFrame));
+        }));
+        page.on_maker_capture_screen(on_window!(|state| {
+            state.handle(Msg::Stickers(S::MakerCaptureScreen));
+        }));
+        page.on_maker_capture_webcam(on_window!(|state| {
+            state.handle(Msg::Stickers(S::MakerCaptureWebcam));
+        }));
+        {
+            let sync_maker = |aw: &slint::Weak<crate::ui::App>, state: &mut Studio| {
+                if let Some(app) = aw.upgrade() {
+                    let ui = app.global::<crate::ui::Stickers>();
+                    state.stickers.maker_text = ui.get_maker_text().to_string();
+                    state.stickers.maker_bg_hex = ui.get_maker_bg_hex().to_string();
+                    state.stickers.maker_fg_hex = ui.get_maker_fg_hex().to_string();
+                    state.stickers.maker_accent_hex = ui.get_maker_accent_hex().to_string();
+                    state.stickers.maker_font = ui.get_maker_font().to_string();
+                    state.stickers.maker_cutout = ui.get_maker_cutout();
+                }
+            };
+            let aw1 = app.as_weak();
+            page.on_maker_save_text_sticker(on_window!(|state| {
+                sync_maker(&aw1, &mut state);
+                state.handle(Msg::Stickers(S::MakerSaveTextSticker));
+            }));
+            let aw2 = app.as_weak();
+            page.on_maker_add_text_timeline(on_window!(|state| {
+                sync_maker(&aw2, &mut state);
+                state.handle(Msg::Stickers(S::MakerAddTextTimeline));
+            }));
+        }
+        page.on_suggestions_analyze(on_window!(|state| {
+            state.handle(Msg::Stickers(S::SuggestionsAnalyze));
+        }));
+        page.on_suggestion_approve(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::SuggestionApprove(id.to_string())));
+        }));
+        page.on_suggestion_reject(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Stickers(S::SuggestionReject(id.to_string())));
+        }));
+        page.on_suggestion_jump(on_window!(|state, sec: f32| {
+            state.handle(Msg::Stickers(S::SuggestionJump(sec)));
+        }));
+        page.on_suggestions_approve_all(on_window!(|state| {
+            state.handle(Msg::Stickers(S::SuggestionsApproveAll));
+        }));
+    }
+    {
+        let styles = app.global::<crate::ui::CaptionStyles>();
+        styles.on_picked(on_window!(|state, id: SharedString| {
+            if id.as_str().starts_with("concat.lyric-") {
+                state.captions.split = 0;
+            }
             state.prefs.caption_look = Some(id.to_string());
             state.prefs.save(&state.host.dirs);
         }));
+        styles.on_category_changed(on_window!(|state, index: i32| {
+            state.captions.style_category = index.clamp(0, 6) as usize;
+        }));
+        styles.on_search_changed(on_window!(|state, query: SharedString| {
+            state.captions.style_search = query.to_string();
+        }));
+    }
     app.global::<Meters>().on_clip_cleared({
         let weak = app.as_weak();
         move || {
@@ -1976,7 +2279,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         // Import voice: a recording from the system's picker, sound or
         // video, and the New voice sheet on the first one picked.
-        sounds.on_voice_import(|| {
+        let import_voice = || {
             host::pick_files_then(
                 i18n::t("voices.importVoice"),
                 Some((
@@ -1989,7 +2292,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     }
                 },
             );
-        });
+        };
+        sounds.on_voice_import(import_voice);
+        app.global::<Speech>().on_import_voice(import_voice);
+        app.global::<Speech>().on_delete_saved(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Speech(SpeechMsg::ForgetVoice(id.to_string())));
+        }));
+        app.global::<Speech>().on_hide_sample(on_window!(|state| {
+            state.handle(Msg::Speech(SpeechMsg::HideSample));
+        }));
+        app.global::<Speech>().on_restore_samples(on_window!(|state| {
+            state.handle(Msg::Speech(SpeechMsg::RestoreSamples));
+        }));
     }
     // The New voice sheet: the recording's name, a line about it, where
     // in it the voice is kept from, a picture through the same picker as
@@ -2110,6 +2424,223 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_clip_enhance_run(on_window!(|state| {
         state.clip_enhance_run();
     }));
+    let follow_window=app.as_weak();
+    editor.on_clip_face_action(on_window!(|state, action: SharedString, strength: f32| {
+        let targets = state.edit_targets();
+        if targets.is_empty() {
+            return;
+        }
+        if action.as_str() == "object-preview" {
+            state.object_preview(&targets[0]);
+            return;
+        }
+        match action.as_str() {
+            "group" => { state.group_selected(); return; }
+            "ungroup" => { state.ungroup_selected(); return; }
+            "sticker-track-clear" => {
+                for id in targets { state.clear_sticker_tracking(&id); }
+                return;
+            }
+            _ => {}
+        }
+        if let Some(kind) = action.as_str().strip_prefix("sticker-track-")
+            .and_then(|n| n.parse::<usize>().ok()).filter(|n| *n <= 6)
+        {
+            for id in targets { state.track_sticker_to_subject(&id, kind); }
+            return;
+        }
+        if action.as_str()=="track-point" {
+            use slint::Model;
+            let Some(win)=follow_window.upgrade() else{return;};
+            let g=win.global::<crate::ui::BeautyStudio>();
+            let id=&targets[0];
+            if state.object_source(id).is_some_and(|s|s.0==g.get_source_key().as_str()) {
+                let points:Vec<_>=g.get_marks().iter().filter(|m|!m.erase).collect();
+                if let Some(mark)=points.last(){
+                    state.follow_point(id,mark.x,mark.y);
+                    return;
+                }
+            }
+            state.object_preview(id);
+            state.notify("Mark a moving edge under Select objects, then click Track point again.",false);
+            return;
+        }
+        use concat_host::face_filters::FaceFilter;
+        for id in targets {
+            match action.as_str() {
+                "adjust-light" => state.auto_exposure(&id),
+                "auto-light" => state.apply_tool(&id, concat_host::object_tools::Tool::Exposure),
+                "eye-follow" => state.eye_follow_clip(&id),
+                "face-follow" => state.face_follow_clip(&id),
+                "track-camera" => state.track_clip_camera(&id),
+
+                "reset-track" => state.reset_clip_tracking(&id),
+                "face-beauty" => state.apply_face_filter_strength(&id, FaceFilter::Beauty, strength),
+                "face-smooth" => state.apply_face_filter_strength(&id, FaceFilter::Smooth, strength),
+                "face-whiten" => state.apply_face_filter_strength(&id, FaceFilter::Whiten, strength),
+                "face-eyes" => state.apply_face_filter_strength(&id, FaceFilter::Eyes, strength),
+                "eye-contact" => {
+                    state.apply_face_filter_strength(&id, FaceFilter::EyeContact, strength)
+                }
+                "face-blur" => state.apply_face_filter_strength(&id, FaceFilter::Blur, strength),
+                "face-spotlight" => {
+                    state.apply_face_filter_strength(&id, FaceFilter::Spotlight, strength)
+                }
+                _ => {}
+            }
+        }
+    }));
+    editor.on_clip_apply_retouch(on_window!(
+        |state,
+         clear: f32,
+         smooth: f32,
+         whitening: f32,
+         blemishes: f32,
+         even: f32,
+         plump: f32,
+         smile_lines: f32,
+         dark_circles: f32,
+         eye_contact: bool| {
+            let targets = state.edit_targets();
+            if targets.is_empty() {
+                return;
+            }
+            let params = concat_host::face_filters::SkinRetouch {
+                clear: clear / 100.0,
+                smooth: smooth / 100.0,
+                whitening: whitening / 100.0,
+                blemishes: blemishes / 100.0,
+                even: even / 100.0,
+                plump: plump / 100.0,
+                smile_lines: smile_lines / 100.0,
+                dark_circles: dark_circles / 100.0,
+                eye_brighten: 0.0,
+                eye_contact: if eye_contact { 1.0 } else { 0.0 },
+            };
+            for id in targets {
+                state.apply_skin_retouch(&id, params);
+            }
+        }
+    ));
+    {
+        let bs = app.global::<crate::ui::BeautyStudio>();
+        let weak_pick=app.as_weak();
+        bs.on_mark(move |x,y,erase|{
+            use slint::Model;
+            let Some(win)=weak_pick.upgrade() else{return;};
+            let g=win.global::<crate::ui::BeautyStudio>();
+            let mut marks:Vec<_>=g.get_marks().iter().collect();
+            if x< -1.5 {marks.clear();}
+            else if x<0.0 {marks.pop();}
+            else if let Some(i)=marks.iter().position(|m|(m.x-x).abs()<0.035 && (m.y-y).abs()<0.035){marks.remove(i);}
+            else {marks.push(crate::ui::TargetMark{x,y,erase});}
+            g.set_show_mask(false);
+            g.set_mark_version(g.get_mark_version().wrapping_add(1));
+            g.set_marks(ModelRc::new(VecModel::from(marks)));
+        });
+        let weak_tracking=app.as_weak();
+        bs.on_track(on_window!(|state,cut:bool,tolerance:f32,mode:i32|{
+            use slint::Model;
+            let Some(win)=weak_tracking.upgrade() else{return;};
+            let g=win.global::<crate::ui::BeautyStudio>();
+            let targets = state.edit_targets();
+            let Some(first) = targets.first().cloned() else {return;};
+            if !state.object_source(&first).is_some_and(|s|s.0==g.get_source_key().as_str()){
+                state.notify("Clip changed. Select objects on the first frame again.",true);
+                return;
+            }
+            let points:Vec<_>=g.get_marks().iter().filter(|m| !m.erase).map(|m|(m.x,m.y)).collect();
+            let erase:Vec<_>=g.get_marks().iter().filter(|m| m.erase).map(|m|(m.x,m.y)).collect();
+            if mode==3 {state.check_objects(&first,points,erase,g.get_mark_version());return;}
+            let ai = mode==2 && !points.is_empty();
+            if mode != 4 && mode != 0 && points.is_empty() && erase.is_empty() {
+                return;
+            }
+            for id in targets {
+                if mode==4 {state.apply_tool(&id,concat_host::object_tools::Tool::Backdrop{tolerance});}
+                else if mode==0 {state.apply_tool(&id,concat_host::object_tools::Tool::Smart{points:points.clone(),erase:erase.clone(),cut});}
+                else {
+                    state.apply_tool(&id,concat_host::object_tools::Tool::Subjects{points:points.clone(),erase:erase.clone(),cut,tolerance,ai});
+                }
+            }
+        }));
+        let weak_bs = app.as_weak();
+        bs.on_apply(on_window!(
+            |state,
+             clear: f32,
+             smooth: f32,
+             whitening: f32,
+             blemishes: f32,
+             even: f32,
+             plump: f32,
+             smile_lines: f32,
+             dark_circles: f32,
+             eye_contact: bool| {
+                let targets = state.edit_targets();
+                if targets.is_empty() {
+                    return;
+                }
+                let Some(win) = weak_bs.upgrade() else {
+                    return;
+                };
+                let g = win.global::<crate::ui::BeautyStudio>();
+                let retouch = concat_host::face_filters::SkinRetouch {
+                    clear: clear / 100.0,
+                    smooth: smooth / 100.0,
+                    whitening: whitening / 100.0,
+                    blemishes: blemishes / 100.0,
+                    even: even / 100.0,
+                    plump: plump / 100.0,
+                    smile_lines: smile_lines / 100.0,
+                    dark_circles: dark_circles / 100.0,
+                    eye_brighten: 0.0,
+                    eye_contact: if eye_contact { 1.0 } else { 0.0 },
+                };
+                let reshape = concat_host::beauty_studio::FaceReshape {
+                    slim: g.get_slim() / 100.0,
+                    face_width: g.get_face_width() / 100.0,
+                    face_length: g.get_face_length() / 100.0,
+                    jawline: g.get_jawline() / 100.0,
+                    chin_length: g.get_chin_length() / 100.0,
+                    chin_width: g.get_chin_width() / 100.0,
+                    cheekbone: g.get_cheekbone() / 100.0,
+                    cheek_fullness: g.get_cheek_fullness() / 100.0,
+                    forehead: g.get_forehead() / 100.0,
+                    nose_width: g.get_nose_width() / 100.0,
+                    nose_bridge: g.get_nose_bridge() / 100.0,
+                    nose_tip: g.get_nose_tip() / 100.0,
+                    eye_size: g.get_eye_size() / 100.0,
+                    eye_spacing: g.get_eye_spacing() / 100.0,
+                    eyebrow_pos: g.get_eyebrow_pos() / 100.0,
+                    lip_fullness: g.get_lip_fullness() / 100.0,
+                    mouth_width: g.get_mouth_width() / 100.0,
+                    symmetry: g.get_symmetry() / 100.0,
+                };
+                let makeup = concat_host::beauty_studio::FaceMakeup {
+                    lipstick: g.get_lipstick() / 100.0,
+                    lip_gloss: g.get_lip_gloss() / 100.0,
+                    blush: g.get_blush() / 100.0,
+                    foundation: g.get_foundation() / 100.0,
+                    contour: g.get_contour() / 100.0,
+                    highlighter: g.get_highlighter() / 100.0,
+                    eyeliner: g.get_eyeliner() / 100.0,
+                    eyeshadow: g.get_eyeshadow() / 100.0,
+                    eyebrow: g.get_eyebrow() / 100.0,
+                    eyelash: g.get_eyelash() / 100.0,
+                    ..concat_host::beauty_studio::FaceMakeup::default()
+                };
+                let face_index = match g.get_face_index() {
+                    1 => Some(0),
+                    2 => Some(1),
+                    3 => Some(2),
+                    _ => None,
+                };
+                for id in targets {
+                    state.apply_beauty_studio(&id, retouch, reshape, makeup, face_index);
+                }
+            }
+        ));
+    }
     editor.on_transition_remove(on_window!(|state| {
         state.remove_transition();
     }));
@@ -2577,6 +3108,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_export_name_edited(on_window!(|state, name: SharedString| {
         state.handle(Msg::Export(ExportMsg::NameEdited(name.to_string())));
     }));
+    app.on_export_scope_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Export(ExportMsg::ScopeChanged(index)));
+    }));
+    app.on_export_clip_toggled(on_window!(|state, id: SharedString| {
+        state.handle(Msg::Export(ExportMsg::ClipToggled(id.to_string())));
+    }));
+    app.on_export_clips_select_all(on_window!(|state| {
+        state.handle(Msg::Export(ExportMsg::ClipsSelectAll));
+    }));
+    app.on_export_clips_clear(on_window!(|state| {
+        state.handle(Msg::Export(ExportMsg::ClipsClear));
+    }));
     app.on_export_rate_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Export(ExportMsg::RateChanged(index)));
     }));
@@ -2656,6 +3199,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_remember_layout_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::RememberLayoutChanged(on)));
     }));
+    app.on_settings_reset_layout(|| {
+        Shell::with(|shell, app| {
+            shell.studio.borrow_mut().reset_layout();
+            sync_full_screen(&app, &mut shell.studio.borrow_mut());
+            shell.studio.borrow_mut().refresh_art();
+            shell.studio.borrow().publish(&app, &shell.models);
+        });
+    });
     app.on_settings_gpu_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::GpuChanged(on)));
     }));
@@ -2670,6 +3221,35 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             text.to_string(),
         )));
     }));
+    app.on_settings_open_models_folder(on_window!(|state, kind: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::OpenModelsFolder(
+            kind.to_string(),
+        )));
+    }));
+    app.on_settings_clear_cutout_models(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ClearCutoutModels));
+    }));
+    app.on_settings_reset_appearance(|| {
+        Shell::with(|shell, app| {
+            let theme = app.global::<Theme>();
+            theme.set_dark(true);
+            theme.set_accent_choice(0);
+            theme.set_playhead_choice(0);
+            theme.set_size_row(0);
+            {
+                let mut studio = shell.studio.borrow_mut();
+                studio.prefs.dark = None;
+                studio.prefs.accent = None;
+                studio.prefs.playhead = None;
+                studio.prefs.ui_scale = None;
+                studio.prefs.save(&studio.host.dirs);
+                studio.notify(&i18n::t("settings.appearanceReset"), false);
+            }
+            platform::set_ui_scale(None);
+            platform::apply_ui_scale(app.window());
+            shell.studio.borrow().publish(&app, &shell.models);
+        });
+    });
     app.on_settings_server_enabled_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::ServerEnabledChanged(on)));
     }));
@@ -2852,6 +3432,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_captions_subtitles_out(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::SubtitlesOut));
     }));
+    app.global::<Speech>().on_speaker_count(on_window!(|state,n:i32|{
+        state.handle(Msg::Speech(SpeechMsg::SpeakerCount(n)));
+    }));
+    app.global::<Speech>().on_assign_speaker(on_window!(|state,i:i32,row:i32|{
+        state.handle(Msg::Speech(SpeechMsg::AssignSpeaker(i,row)));
+    }));
+    app.global::<Speech>().on_gap_changed(on_window!(|state,i:i32|{
+        state.handle(Msg::Speech(SpeechMsg::Gap(i)));
+    }));
+    app.global::<Speech>().on_reset_all(on_window!(|state|{
+        state.handle(Msg::Speech(SpeechMsg::ResetAll));
+    }));
     app.global::<Speech>().on_closed(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::Close));
     }));
@@ -2935,6 +3527,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         ),
                         "export" => state.handle(Msg::Export(ExportMsg::Open)),
                         "template" => state.save_template(),
+                        "import-interchange" => state.import_interchange(),
+                        "export-interchange" => state.export_interchange(),
                         "speech" => state.handle(Msg::Speech(SpeechMsg::Open)),
                         "clear-cache" => state.clear_project_cache(),
                         "settings" => state.handle(Msg::Settings(SettingsMsg::Open)),
@@ -2962,7 +3556,39 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                                 if state.preview_full { "on" } else { "off" }
                             );
                         }
+                        "reset-layout" if !state.on_start => state.reset_layout(),
+                        "layout-editing" if !state.on_start => {
+                            state.apply_layout_preset(crate::dock::editing_dock(), "Editing");
+                        }
+                        "layout-color" if !state.on_start => {
+                            state.apply_layout_preset(crate::dock::color_dock(), "Color");
+                        }
+                        "layout-audio" if !state.on_start => {
+                            state.apply_layout_preset(crate::dock::audio_dock(), "Audio");
+                        }
+                        "layout-vertical" if !state.on_start => {
+                            state.apply_layout_preset(crate::dock::vertical_dock(), "Vertical 9:16");
+                        }
+                        "layout-save-custom" if !state.on_start => state.save_custom_layout(),
+                        "layout-load-custom" if !state.on_start => state.load_custom_layout(),
+                        "scopes" if !state.on_start => {
+                            state.scopes_shown = !state.scopes_shown;
+                        }
+                        "use-frame-cards" if !state.on_start => state.use_frame_for_cards(),
+                        "reset-cards-still" if !state.on_start => state.reset_cards_still(),
+                        "frame-youtube" if !state.on_start => state.set_social_frame(1920, 1080),
+                        "frame-reels" if !state.on_start => state.set_social_frame(1080, 1920),
+                        "frame-square" if !state.on_start => state.set_social_frame(1080, 1080),
+                        "frame-portrait" if !state.on_start => state.set_social_frame(1080, 1350),
+                        "multicam-sync" if !state.on_start => state.sync_multicam_audio(),
+                        "angle-1" if !state.on_start => state.switch_multicam_angle(0),
+                        "angle-2" if !state.on_start => state.switch_multicam_angle(1),
+                        "angle-3" if !state.on_start => state.switch_multicam_angle(2),
+                        "diarize-captions" if !state.on_start => state.diarize_captions(),
                         "magnetic" => state.handle(Msg::Timeline(TimelineMsg::MagneticToggled)),
+                        "free-position" => {
+                            state.free_clip_position = !state.free_clip_position;
+                        }
                         "linkage" => {
                             let on = !doc_view::sequence(state.doc())
                                 .is_some_and(|sequence| sequence.linkage);

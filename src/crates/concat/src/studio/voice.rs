@@ -188,6 +188,7 @@ impl Studio {
             },
             move |studio, _, _, (dir, result)| {
                 studio.voice_jobs.remove(&dir);
+                studio.activity.result("Voice isolation",&result);
                 studio.voice_cancel = None;
                 match result {
                     Ok(()) => {
@@ -197,6 +198,7 @@ impl Studio {
                         studio.flat = None;
                         studio.sync_audio();
                         studio.request_media_art();
+                        studio.notify(&t("studio.voiceDone"), false);
                         studio.ensure_voices();
                     }
                     Err(Halt::Cancelled) => {}

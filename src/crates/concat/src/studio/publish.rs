@@ -30,6 +30,14 @@ impl Studio {
     // ── publishing ──
 
     pub fn publish(&self, app: &App, models: &Models) {
+        self.publish_activity(app);
+        let picker=app.global::<crate::ui::BeautyStudio>();
+        let key=picker.get_source_key();
+        if !key.is_empty() && !self.selection.first().and_then(|id|self.object_source(id)).is_some_and(|s|s.0==key.as_str()){
+            picker.set_source_key(Default::default());
+            picker.set_marks(Default::default());
+            picker.set_first_frame(Default::default());
+        }
         // The tray's three menu labels and the tooltips' bare-letter
         // hints, spelled from the keymap so a rebind moves the words
         // with the key. An action left unbound shows an em dash rather
@@ -67,6 +75,36 @@ impl Studio {
         self.publish_lanes(app, models);
         self.publish_chrome(app, models);
         self.publish_dock(app, models);
+    }
+
+    /// Publishes Motion Graphics Studio (Remotion & HyperFrames) state.
+    pub(super) fn publish_motion(&self, app: &App) {
+        let pane = &self.motion;
+        if !pane.shown {
+            return;
+        }
+        let ui = app.global::<crate::ui::Motion>();
+        ui.set_engine(pane.engine as i32);
+        ui.set_preset(pane.preset as i32);
+        ui.set_title(pane.title.as_str().into());
+        ui.set_subtitle(pane.subtitle.as_str().into());
+        ui.set_accent_color(pane.accent_color.as_str().into());
+        ui.set_theme_index(pane.theme_index as i32);
+        ui.set_duration(pane.duration);
+        ui.set_transparent_bg(pane.transparent_bg);
+        ui.set_custom_path(pane.custom_path.as_str().into());
+        ui.set_composition(pane.composition.as_str().into());
+        ui.set_running(pane.running);
+        ui.set_status_text(pane.status.as_str().into());
+        ui.set_error_text(pane.error.as_str().into());
+        ui.set_hyperframes_ready(pane.hyperframes_ready);
+        ui.set_remotion_ready(pane.remotion_ready);
+        ui.set_edge_tts_ready(pane.edge_tts_ready);
+    }
+
+    /// Publishes AI Sticker Studio state cleanly without blocking edits.
+    pub(super) fn publish_stickers(&self, app: &App) {
+        self.stickers.publish(app);
     }
 
     /// The Transcript page: its lines when they were laid out again, and
@@ -341,6 +379,101 @@ impl Studio {
         }
     }
 
+    /// Restores both the wide and compact panel docks to their built-in
+    /// defaults, leaving window size and maximized state untouched.
+    pub fn reset_layout(&mut self) {
+        let wide = default_dock();
+        let compact = crate::dock::compact_dock();
+        if self.compact {
+            self.dock = compact;
+            self.dock_aside = wide;
+        } else {
+            self.dock = wide;
+            self.dock_aside = compact;
+        }
+        self.divider_press = None;
+        self.preview_full = false;
+        self.speech_from_dock();
+        // Cancel any pending debounced save from a drag before clearing the
+        // remembered dock trees so closing right after reset keeps defaults.
+        self.layout_timer.stop();
+        if let Some(layout) = self.prefs.layout.as_mut()
+            && (layout.wide.is_some() || layout.compact.is_some())
+        {
+            layout.wide = None;
+            layout.compact = None;
+            self.prefs.save(&self.host.dirs);
+        }
+        log::info!("layout: reset to default");
+        self.notify(&i18n::t("studio.layoutReset"), false);
+    }
+
+    /// Applies a named built-in dock arrangement while preserving window size.
+    pub fn apply_layout_preset(&mut self, wide: Dock, label: &str) {
+        let compact = crate::dock::compact_dock();
+        if self.compact {
+            self.dock = compact;
+            self.dock_aside = wide;
+        } else {
+            self.dock = wide;
+            self.dock_aside = compact;
+        }
+        self.divider_press = None;
+        self.preview_full = false;
+        self.speech_from_dock();
+        self.remember_layout_soon();
+        log::info!("layout: applied preset {label}");
+        self.notify(&i18n::tf("studio.layoutApplied", &[&label]), false);
+    }
+
+    /// Saves the current wide and compact docks as the user's custom layout.
+    pub fn save_custom_layout(&mut self) {
+        let (wide, compact) = if self.compact {
+            (&self.dock_aside, &self.dock)
+        } else {
+            (&self.dock, &self.dock_aside)
+        };
+        let layout = self.prefs.layout.get_or_insert_with(Default::default);
+        layout.custom_wide = Some(wide.to_saved());
+        layout.custom_compact = Some(compact.to_saved());
+        self.prefs.save(&self.host.dirs);
+        log::info!("layout: saved custom layout");
+        self.notify(&i18n::t("studio.layoutSaved"), false);
+    }
+
+    /// Loads the user's previously saved custom layout, if one exists.
+    pub fn load_custom_layout(&mut self) {
+        let Some(saved) = self.prefs.layout.as_ref() else {
+            self.notify(&i18n::t("studio.layoutNoCustom"), false);
+            return;
+        };
+        let wide = saved
+            .custom_wide
+            .as_ref()
+            .and_then(Dock::from_saved);
+        let compact = saved
+            .custom_compact
+            .as_ref()
+            .and_then(Dock::from_saved);
+        let (Some(wide), Some(compact)) = (wide, compact) else {
+            self.notify(&i18n::t("studio.layoutNoCustom"), false);
+            return;
+        };
+        if self.compact {
+            self.dock = compact;
+            self.dock_aside = wide;
+        } else {
+            self.dock = wide;
+            self.dock_aside = compact;
+        }
+        self.divider_press = None;
+        self.preview_full = false;
+        self.speech_from_dock();
+        self.remember_layout_soon();
+        log::info!("layout: loaded custom layout");
+        self.notify(&i18n::t("studio.layoutLoaded"), false);
+    }
+
     /// Whether the monitor has the whole window: the full-screen preview,
     /// which only an open project has.
     pub fn preview_full(&self) -> bool {
@@ -386,8 +519,16 @@ impl Studio {
     /// The monitor's picture alone: what a frame arriving during playback
     /// changes.
     pub fn publish_frame(&self, app: &App) {
-        app.global::<Editor>()
-            .set_preview_frame(self.monitor.image.clone());
+        let editor = app.global::<Editor>();
+        editor.set_preview_frame(self.monitor.image.clone());
+        editor.set_scopes_shown(self.scopes_shown && !self.on_start);
+        if self.scopes_shown
+            && !self.on_start
+            && let Some(buf) = self.monitor.image.to_rgba8()
+            && let Some(scopes) = crate::scopes::render(buf.as_bytes(), buf.width(), buf.height())
+        {
+            editor.set_scopes_image(scopes);
+        }
     }
 
     /// The timeline and the readouts that follow it: what runs on every
@@ -675,6 +816,8 @@ impl Studio {
         editor.set_preview_axis(self.prefs.preview_axis);
         editor.set_preview_axis_audio(self.prefs.preview_axis_audio);
         editor.set_pan_mode(self.lanes.pan_mode);
+        editor.set_apply_all_sections(self.apply_all_sections);
+        editor.set_free_clip_position(self.free_clip_position);
         editor.set_selected_count(self.selection.len() as i32);
         // The tray's undo and redo buttons grey out on these; the Edit menu
         // asks the session itself when it opens.

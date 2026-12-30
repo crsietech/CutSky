@@ -53,6 +53,400 @@ fn resting_start(wanted: Tick, free: Tick, seconds_per_pixel: f32, lifted: bool)
     (away <= reach).then_some(free)
 }
 
+/// Row change for a vertical drag delta `pixels`, holding `0` inside a
+/// sticky deadband so horizontal single-lane adjustments never hop onto
+/// neighbouring thin tracks from small pointer drift.
+fn sticky_row_delta(lanes: &[f32], anchor_row: i32, pixels: f32) -> i32 {
+    if lanes.is_empty() {
+        return 0;
+    }
+    let current_h = lanes
+        .get(anchor_row.max(0) as usize)
+        .copied()
+        .unwrap_or(52.0);
+    let vertical_deadband = (current_h * 0.65).max(28.0);
+    if pixels.abs() < vertical_deadband {
+        return 0;
+    }
+    nearest_row(lanes, row_top(lanes, anchor_row) + pixels) - anchor_row
+}
+
+/// Plans horizontal same-lane moves for `before` (`rows == 0`) without
+/// jumping clips onto upper tracks. When `magnetic || free_position`,
+/// dragging forward/backward pushes or swaps neighbours cleanly on the same
+/// lane; otherwise clips glide between gaps and stop against neighbours on
+/// their own lane.
+fn plan_single_lane_moves(
+    doc: &Doc,
+    before: &[(ItemId, Item)],
+    shift: TickDur,
+    magnetic: bool,
+    free_position: bool,
+) -> (Vec<ClipMove>, Option<bool>) {
+    let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
+    let starts: Vec<Tick> = before.iter().map(|(_, item)| item.start).collect();
+    let earliest = starts.iter().copied().min().unwrap_or(Tick::ZERO);
+    let applied_shift = shift.max(Tick::ZERO - earliest);
+    let targets: Vec<Tick> = starts.iter().map(|s| *s + applied_shift).collect();
+
+    if before
+        .iter()
+        .zip(&targets)
+        .all(|((_, item), start)| doc_view::is_free(doc, item.lane, *start, item.len, &ids))
+    {
+        let moves = before
+            .iter()
+            .zip(targets)
+            .map(|((id, item), start)| ClipMove {
+                item: *id,
+                start,
+                lane: Some(item.lane),
+            })
+            .collect();
+        return (moves, Some(false));
+    }
+
+    if !magnetic && !free_position {
+        if let [only] = before {
+            let free = doc_view::nearest_free_start(
+                doc,
+                only.1.lane,
+                targets[0],
+                only.1.len,
+                &ids,
+            );
+            return (
+                vec![ClipMove {
+                    item: only.0,
+                    start: free,
+                    lane: Some(only.1.lane),
+                }],
+                Some(false),
+            );
+        }
+        // Keep multi-clip / grouped selection aligned together on its lanes.
+        let mut candidates = vec![TickDur::ZERO];
+        for (_, item) in before {
+            for (uid, u) in doc_view::on_lane(doc, item.lane) {
+                if ids.contains(&uid) {
+                    continue;
+                }
+                let u_end = doc_view::end(u);
+                candidates.push(u.start - doc_view::end(item));
+                candidates.push(u_end - item.start);
+            }
+        }
+        let min_shift = Tick::ZERO - earliest;
+        let best = candidates
+            .into_iter()
+            .filter(|s| {
+                *s >= min_shift
+                    && ((applied_shift >= TickDur::ZERO && *s >= TickDur::ZERO && *s <= applied_shift)
+                        || (applied_shift < TickDur::ZERO && *s <= TickDur::ZERO && *s >= applied_shift))
+            })
+            .filter(|s| {
+                before.iter().all(|(_, item)| {
+                    doc_view::is_free(doc, item.lane, item.start + *s, item.len, &ids)
+                })
+            })
+            .min_by_key(|s| (applied_shift - *s).get().unsigned_abs())
+            .unwrap_or(TickDur::ZERO);
+        let moves = before
+            .iter()
+            .map(|(id, item)| ClipMove {
+                item: *id,
+                start: item.start + best,
+                lane: Some(item.lane),
+            })
+            .collect();
+        return (moves, Some(false));
+    }
+
+    // Magnetic / free single-line push & reorder per lane.
+    let mut lanes: Vec<LaneId> = Vec::new();
+    for (_, item) in before {
+        if !lanes.contains(&item.lane) {
+            lanes.push(item.lane);
+        }
+    }
+    let mut all_moves: Vec<ClipMove> = Vec::new();
+    for lane in lanes {
+        let mut lane_moving: Vec<(ItemId, &Item, Tick)> = before
+            .iter()
+            .zip(&targets)
+            .filter(|((_, item), _)| item.lane == lane)
+            .map(|((id, item), start)| (*id, item, *start))
+            .collect();
+        lane_moving.sort_by_key(|(_, item, _)| item.start);
+        if lane_moving
+            .iter()
+            .all(|(_, item, start)| doc_view::is_free(doc, lane, *start, item.len, &ids))
+        {
+            for (id, _, start) in lane_moving {
+                all_moves.push(ClipMove {
+                    item: id,
+                    start,
+                    lane: Some(lane),
+                });
+            }
+            continue;
+        }
+        let unselected: Vec<(ItemId, &Item)> = doc_view::on_lane(doc, lane)
+            .filter(|(uid, _)| !ids.contains(uid))
+            .collect();
+        solve_lane_magnetic_or_free(lane, &lane_moving, &unselected, applied_shift, &mut all_moves);
+    }
+    (all_moves, Some(false))
+}
+
+fn solve_lane_magnetic_or_free(
+    lane: LaneId,
+    moving: &[(ItemId, &Item, Tick)],
+    unselected: &[(ItemId, &Item)],
+    applied_shift: TickDur,
+    out: &mut Vec<ClipMove>,
+) {
+    let m_from = moving.iter().map(|(_, _, st)| *st).min().unwrap_or(Tick::ZERO);
+    let m_to = moving
+        .iter()
+        .map(|(_, it, st)| *st + it.len)
+        .max()
+        .unwrap_or(Tick::ZERO);
+    let orig_first = moving.first().map(|(_, it, _)| it.start).unwrap_or(Tick::ZERO);
+
+    let overlaps_moving = |u_start: Tick, u_end: Tick, targets: &[(ItemId, Tick, TickLen)]| {
+        targets
+            .iter()
+            .any(|(_, st, len)| *st < u_end && (*st + *len) > u_start)
+    };
+
+    if applied_shift >= TickDur::ZERO {
+        let mut target_rects: Vec<(ItemId, Tick, TickLen)> =
+            moving.iter().map(|(id, it, st)| (*id, *st, it.len)).collect();
+        let colliding: Vec<&(ItemId, &Item)> = unselected
+            .iter()
+            .filter(|(_, u)| overlaps_moving(u.start, doc_view::end(u), &target_rects))
+            .collect();
+
+        // If the whole dragged selection started before the first colliding clip
+        // and its leading edge moved past that clip's midpoint, reorder past it
+        // (and any contiguous earlier passed clips) on the same lane.
+        if let Some((_, pivot)) = colliding.first()
+            && moving.iter().all(|(_, it, _)| doc_view::end(it) <= pivot.start)
+            && m_from >= pivot.start + TickDur::new(pivot.len.get() / 2)
+        {
+            let mut passed: Vec<(ItemId, Tick, Tick)> = Vec::new();
+            let mut cursor = orig_first;
+            for (uid, u) in unselected {
+                let u_end = doc_view::end(u);
+                if u_end <= orig_first {
+                    continue;
+                }
+                let u_mid = u.start + TickDur::new(u.len.get() / 2);
+                if m_from >= u_mid && overlaps_moving(u.start, u_end, &[(moving[0].0, orig_first, (m_from - orig_first).to_len().unwrap_or(u.len))])
+                    || (u.start >= pivot.start && m_from >= u_mid)
+                {
+                    let new_start = cursor;
+                    cursor = new_start + u.len;
+                    passed.push((*uid, new_start, cursor));
+                }
+            }
+            if !passed.is_empty() {
+                let shift_after = cursor.max(m_from) - m_from;
+                target_rects = moving
+                    .iter()
+                    .map(|(id, it, st)| (*id, *st + shift_after, it.len))
+                    .collect();
+                for (id, st, _) in &target_rects {
+                    out.push(ClipMove {
+                        item: *id,
+                        start: *st,
+                        lane: Some(lane),
+                    });
+                }
+                let mut prev_end = Tick::ZERO;
+                for (uid, u) in unselected {
+                    if let Some((_, pst, pend)) = passed.iter().find(|(pid, _, _)| pid == uid) {
+                        out.push(ClipMove {
+                            item: *uid,
+                            start: *pst,
+                            lane: Some(lane),
+                        });
+                        prev_end = *pend;
+                        continue;
+                    }
+                    let u_end = doc_view::end(u);
+                    if u_end <= orig_first {
+                        prev_end = u_end;
+                        continue;
+                    }
+                    let mut st = u.start.max(prev_end);
+                    for (_, mst, mlen) in &target_rects {
+                        let mend = *mst + *mlen;
+                        if st < mend && st + u.len > *mst {
+                            st = mend;
+                        }
+                    }
+                    if st != u.start {
+                        out.push(ClipMove {
+                            item: *uid,
+                            start: st,
+                            lane: Some(lane),
+                        });
+                    }
+                    prev_end = st + u.len;
+                }
+                return;
+            }
+        }
+
+        // Push forward: keep moving clips at their target times and cascade any
+        // colliding downstream unselected clips right on the same lane.
+        for (id, st, _) in &target_rects {
+            out.push(ClipMove {
+                item: *id,
+                start: *st,
+                lane: Some(lane),
+            });
+        }
+        let mut prev_end = Tick::ZERO;
+        for (uid, u) in unselected {
+            let u_end = doc_view::end(u);
+            if u_end <= m_from && !overlaps_moving(u.start, u_end, &target_rects) {
+                prev_end = u_end;
+                continue;
+            }
+            let mut st = u.start.max(prev_end);
+            for (_, mst, mlen) in &target_rects {
+                let mend = *mst + *mlen;
+                if st < mend && st + u.len > *mst {
+                    st = mend;
+                }
+            }
+            if st != u.start {
+                out.push(ClipMove {
+                    item: *uid,
+                    start: st,
+                    lane: Some(lane),
+                });
+            }
+            prev_end = st + u.len;
+        }
+        return;
+    }
+
+    // Moving left (applied_shift < 0): try sliding overlapping earlier clips left
+    // into slack before Tick::ZERO; if blocked, either swap past midpoint or stop flush.
+    let mut u_starts: Vec<Tick> = unselected.iter().map(|(_, u)| u.start).collect();
+    let mut right_edge = m_from;
+    let mut left_ok = true;
+    for idx in (0..unselected.len()).rev() {
+        let (_, u) = unselected[idx];
+        if u.start >= orig_first && u.start + u.len > m_to {
+            continue;
+        }
+        if doc_view::end(u) <= orig_first || overlaps_moving(u.start, doc_view::end(u), &moving.iter().map(|(id, it, st)| (*id, *st, it.len)).collect::<Vec<_>>()) {
+            let desired_max_end = right_edge;
+            if u_starts[idx] + u.len > desired_max_end {
+                let needed_start = desired_max_end - u.len.dur();
+                if needed_start < Tick::ZERO {
+                    left_ok = false;
+                    break;
+                }
+                u_starts[idx] = needed_start;
+            }
+            right_edge = u_starts[idx];
+        }
+    }
+    if left_ok {
+        for (id, _, st) in moving {
+            out.push(ClipMove {
+                item: *id,
+                start: *st,
+                lane: Some(lane),
+            });
+        }
+        for (idx, (uid, u)) in unselected.iter().enumerate() {
+            if u_starts[idx] != u.start {
+                out.push(ClipMove {
+                    item: *uid,
+                    start: u_starts[idx],
+                    lane: Some(lane),
+                });
+            }
+        }
+        return;
+    }
+
+    // Blocked at timeline start: either swap before the collided left clip when dragged
+    // past its midpoint, or stop flush at its end so nothing jumps onto upper tracks.
+    let target_rects: Vec<(ItemId, Tick, TickLen)> =
+        moving.iter().map(|(id, it, st)| (*id, *st, it.len)).collect();
+    if let Some((_, blocker)) = unselected
+        .iter()
+        .rev()
+        .find(|(_, u)| doc_view::end(u) <= orig_first && overlaps_moving(u.start, doc_view::end(u), &target_rects))
+    {
+        let b_mid = blocker.start + TickDur::new(blocker.len.get() / 2);
+        if m_from < b_mid {
+            let swap_shift = blocker.start - orig_first;
+            let swapped: Vec<(ItemId, Tick, TickLen)> = moving
+                .iter()
+                .map(|(id, it, _)| (*id, it.start + swap_shift, it.len))
+                .collect();
+            for (id, st, _) in &swapped {
+                out.push(ClipMove {
+                    item: *id,
+                    start: *st,
+                    lane: Some(lane),
+                });
+            }
+            let mut prev_end = swapped
+                .iter()
+                .map(|(_, st, len)| *st + *len)
+                .max()
+                .unwrap_or(blocker.start);
+            for (uid, u) in unselected {
+                if doc_view::end(u) <= blocker.start {
+                    continue;
+                }
+                let mut st = u.start.max(prev_end);
+                for (_, mst, mlen) in &swapped {
+                    let mend = *mst + *mlen;
+                    if st < mend && st + u.len > *mst {
+                        st = mend;
+                    }
+                }
+                if st != u.start {
+                    out.push(ClipMove {
+                        item: *uid,
+                        start: st,
+                        lane: Some(lane),
+                    });
+                }
+                prev_end = st + u.len;
+            }
+        } else {
+            let flush_shift = doc_view::end(blocker) - orig_first;
+            for (id, it, _) in moving {
+                out.push(ClipMove {
+                    item: *id,
+                    start: it.start + flush_shift,
+                    lane: Some(lane),
+                });
+            }
+        }
+    } else {
+        for (id, it, _) in moving {
+            out.push(ClipMove {
+                item: *id,
+                start: it.start,
+                lane: Some(lane),
+            });
+        }
+    }
+}
+
 impl Studio {
     // ── gestures ──
 
@@ -87,6 +481,27 @@ impl Studio {
         }
         self.transition_selected = None;
         let already = self.selection.iter().any(|held| held == id);
+        let group_ids: Vec<String> = clip
+            .picture
+            .sticker
+            .as_ref()
+            .and_then(|s| s.group_id.as_deref())
+            .map(|gid| {
+                self.clips()
+                    .into_iter()
+                    .filter(|(_, other)| {
+                        !self.lane_locked(other.lane)
+                            && other
+                                .picture
+                                .sticker
+                                .as_ref()
+                                .and_then(|s| s.group_id.as_deref())
+                                == Some(gid)
+                    })
+                    .map(|(cid, _)| cid)
+                    .collect()
+            })
+            .unwrap_or_default();
         self.selection = if additive {
             if already {
                 self.selection
@@ -100,7 +515,17 @@ impl Studio {
                 next
             }
         } else if already {
-            self.selection.clone()
+            let mut next = self.selection.clone();
+            if edge < 0 && group_ids.len() >= 2 {
+                for gid in group_ids {
+                    if !next.contains(&gid) {
+                        next.push(gid);
+                    }
+                }
+            }
+            next
+        } else if group_ids.len() >= 2 {
+            group_ids
         } else {
             vec![id.to_owned()]
         };
@@ -205,7 +630,7 @@ impl Studio {
                         Some((id, doc_view::item(self.committed(), id)?.clone()))
                     })
                     .collect();
-                let rows = nearest_row(lanes, row_top(lanes, anchor.row) + pixels) - anchor.row;
+                let rows = sticky_row_delta(lanes, anchor.row, pixels);
                 let count = doc_view::lanes(self.committed()).len() as i32;
                 // The lane each clip lands on: the pointer's rows away from
                 // its own, or its own when that one is locked.
@@ -229,43 +654,69 @@ impl Studio {
                         [(start, *lane), (start + doc_view::len_s(item), *lane)]
                     })
                     .collect();
-                let shift = f64::from(seconds) + self.snap_shift(&edges, threshold, &moving);
-                let starts: Vec<Tick> = before.iter().map(|(_, item)| item.start).collect();
-                let landed_at = shifted_starts(&starts, doc_view::dur(shift));
-                let mut moves: Vec<ClipMove> = before
-                    .iter()
-                    .zip(landed_at)
-                    .zip(lands_on)
-                    .map(|(((id, _), start), lane)| ClipMove {
-                        item: *id,
-                        start,
-                        lane: Some(lane),
-                    })
-                    .collect();
-                let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
-                // One clip pushed into a neighbour rests against it on the
-                // lane under the pointer, and is lifted to the lane above
-                // only once pushed well in. A group keeps its shape and
-                // goes by the document's rule alone.
-                if let ([only], [(_, item)]) = (moves.as_mut_slice(), before.as_slice())
-                    && let Some(lane) = only.lane
-                {
-                    let doc = self.committed();
-                    if doc_view::is_free(doc, lane, only.start, item.len, &ids) {
-                        now_lifted = Some(false);
+                let shift = f64::from(seconds)
+                    + if self.free_clip_position {
+                        0.0
                     } else {
-                        let free =
-                            doc_view::nearest_free_start(doc, lane, only.start, item.len, &ids);
-                        match resting_start(only.start, free, self.lanes.seconds_per_pixel, *lifted)
-                        {
-                            Some(rest) => {
-                                only.start = rest;
-                                now_lifted = Some(false);
+                        self.snap_shift(&edges, threshold, &moving)
+                    };
+                let same_lane_horizontal = rows == 0
+                    && before
+                        .iter()
+                        .zip(&lands_on)
+                        .all(|((_, item), lane)| item.lane == *lane);
+                let (moves, ids) = if same_lane_horizontal {
+                    let (moves, rest) = plan_single_lane_moves(
+                        self.committed(),
+                        &before,
+                        doc_view::dur(shift),
+                        self.prefs.magnetic(),
+                        self.free_clip_position,
+                    );
+                    now_lifted = rest;
+                    let ids: Vec<ItemId> = moves.iter().map(|m| m.item).collect();
+                    (moves, ids)
+                } else {
+                    let starts: Vec<Tick> = before.iter().map(|(_, item)| item.start).collect();
+                    let landed_at = shifted_starts(&starts, doc_view::dur(shift));
+                    let mut moves: Vec<ClipMove> = before
+                        .iter()
+                        .zip(landed_at)
+                        .zip(lands_on)
+                        .map(|(((id, _), start), lane)| ClipMove {
+                            item: *id,
+                            start,
+                            lane: Some(lane),
+                        })
+                        .collect();
+                    let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
+                    // One clip pushed into a neighbour rests against it on the
+                    // lane under the pointer, and is lifted to the lane above
+                    // only once pushed well in. A group keeps its shape and
+                    // goes by the document's rule alone.
+                    if let ([only], [(_, item)]) = (moves.as_mut_slice(), before.as_slice())
+                        && let Some(lane) = only.lane
+                    {
+                        let doc = self.committed();
+                        if doc_view::is_free(doc, lane, only.start, item.len, &ids) {
+                            now_lifted = Some(false);
+                        } else if self.free_clip_position {
+                            now_lifted = Some(true);
+                        } else {
+                            let free =
+                                doc_view::nearest_free_start(doc, lane, only.start, item.len, &ids);
+                            match resting_start(only.start, free, self.lanes.seconds_per_pixel, *lifted)
+                            {
+                                Some(rest) => {
+                                    only.start = rest;
+                                    now_lifted = Some(false);
+                                }
+                                None => now_lifted = Some(true),
                             }
-                            None => now_lifted = Some(true),
                         }
                     }
-                }
+                    (moves, ids)
+                };
                 let command =
                     doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);
                 // The echo shows where the clips will land by the
@@ -293,10 +744,18 @@ impl Studio {
                 // footage and at the shortest clip, and a magnetic one
                 // moves what follows instead.
                 let (trim_edge, delta) = if edge == Edge::Start {
-                    let at = self.snapped(start + seconds, threshold, &id);
+                    let at = if self.free_clip_position {
+                        start + seconds
+                    } else {
+                        self.snapped(start + seconds, threshold, &id, true)
+                    };
                     (TrimEdge::Head, at - start)
                 } else {
-                    let at = self.snapped(start + duration + seconds, threshold, &id);
+                    let at = if self.free_clip_position {
+                        start + duration + seconds
+                    } else {
+                        self.snapped(start + duration + seconds, threshold, &id, self.prefs.trim_follow)
+                    };
                     (TrimEdge::Tail, at - (start + duration))
                 };
                 let items: Vec<ItemId> = std::iter::once(item)
@@ -311,8 +770,14 @@ impl Studio {
                         item: *item,
                         edge: trim_edge,
                         delta: doc_view::dur(f64::from(delta)),
-                        // Magnetic: the lane closes behind the edge.
-                        ripple: self.prefs.magnetic,
+                        // A left handle moves the in-point in the available gap.
+                        // Only ripple an extension at zero, where there is no earlier timeline.
+                        ripple: !self.free_clip_position
+                            && self.prefs.magnetic
+                            && (edge == Edge::End
+                                || (delta < 0.0
+                                    && doc_view::item(self.committed(), *item)
+                                        .is_some_and(|c| c.start == Tick::ZERO))),
                     })
                     .collect();
                 let command = doc_view::sweep_strays(&self.document, one_or_batch(trims), &items);
@@ -321,7 +786,7 @@ impl Studio {
                 // the new last frame - one frame inside the edge, since at
                 // the edge itself the clip has already ended and the
                 // monitor would show what comes after it.
-                if self.prefs.trim_follow
+                if (self.prefs.trim_follow || edge == Edge::Start)
                     && let Some(trimmed) = self.clip(&id)
                 {
                     let (first, end) = (doc_view::start_s(trimmed), doc_view::end_s(trimmed));
@@ -376,17 +841,18 @@ impl Studio {
             return;
         };
         match gesture {
-            Gesture::Move { origins, .. } => {
-                let moves: Vec<ClipMove> = origins
-                    .iter()
-                    .filter_map(|origin| {
-                        let id = doc_view::parse::<ItemId>(&origin.clip)?;
+            Gesture::Move { .. } => {
+                let moves: Vec<ClipMove> = doc_view::items(self.committed())
+                    .into_iter()
+                    .filter_map(|(id, before)| {
                         let after = doc_view::item(&echo, id)?;
-                        Some(ClipMove {
-                            item: id,
-                            start: after.start,
-                            lane: Some(after.lane),
-                        })
+                        (after.start != before.start || after.lane != before.lane).then_some(
+                            ClipMove {
+                                item: id,
+                                start: after.start,
+                                lane: Some(after.lane),
+                            },
+                        )
                     })
                     .collect();
                 // A press and a release with no drag between them is a
@@ -402,7 +868,7 @@ impl Studio {
                 }
             }
             Gesture::Trim {
-                clip, edge, with, ..
+                clip, edge, with, started, ..
             } => {
                 // Each clip's own trim, read off the echo: the pressed one
                 // and the rest of the selection went as far as each could.
@@ -421,6 +887,9 @@ impl Studio {
                         (delta != TickDur::ZERO).then_some((id, delta))
                     })
                     .collect();
+                if trims.is_empty() && started && edge == Edge::Start {
+                    self.notify("Left trim stopped at the source limit, timeline start or previous clip.", false);
+                }
                 if !trims.is_empty() {
                     let items: Vec<ItemId> = trims.iter().map(|(id, _)| *id).collect();
                     let commands = trims
@@ -432,19 +901,15 @@ impl Studio {
                                 Edge::End => TrimEdge::Tail,
                             },
                             delta,
-                            // Magnetic: the lane closes behind the edge.
-                            // https://github.com/jub0t/Concat/issues/106
-                            ripple: self.prefs.magnetic,
+                            ripple: !self.free_clip_position && self.prefs.magnetic && (edge == Edge::End ||
+                                (delta < TickDur::ZERO && doc_view::item(self.committed(), item)
+                                    .is_some_and(|c| c.start == Tick::ZERO))),
                         })
                         .collect();
                     let command =
                         doc_view::sweep_strays(&self.document, one_or_batch(commands), &items);
                     self.apply(command);
-                    // Trim follow: a magnetic head trim slides the clip back
-                    // into the gap, and the playhead goes with its first
-                    // frame.
-                    if self.prefs.trim_follow
-                        && edge == Edge::Start
+                    if edge == Edge::Start
                         && let Some(start) = self.clip(&clip).map(doc_view::start_s)
                     {
                         self.seek(start as f32);
@@ -486,7 +951,13 @@ impl Studio {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_dead_zone, resting_start, shifted_starts};
+    use concat_doc::commands::{ClipMove, Command};
+    use concat_doc::model::{ItemId, MediaKind};
+
+    use super::{
+        in_dead_zone, plan_single_lane_moves, resting_start, shifted_starts, sticky_row_delta,
+    };
+    use crate::doc_view::{self, bench::Bench, dur, tick};
 
     /// #943, #961: at 0.01 s a pixel, a clip pushed 10 px into its
     /// neighbour rests against it; 30 px in, it is lifted; once lifted it
@@ -501,7 +972,6 @@ mod tests {
         // The same 10 px is a longer time zoomed out, and still rests.
         assert_eq!(resting_start(tick(4.0), free, 0.1, false), Some(free));
     }
-    use crate::doc_view::{dur, tick};
 
     #[test]
     fn a_wobbling_click_is_not_a_drag() {
@@ -522,5 +992,114 @@ mod tests {
             shifted_starts(&starts, dur(-4.0)),
             vec![tick(0.0), tick(2.0)]
         );
+    }
+
+    #[test]
+    fn sticky_row_delta_holds_single_lane_across_thin_upper_tracks() {
+        // Two thin overlay/text lanes above a tall main video lane (row 2).
+        let lanes = [28.0, 28.0, 64.0];
+        // Even 24 px of upward hand jitter must keep row 2 locked.
+        assert_eq!(sticky_row_delta(&lanes, 2, -16.0), 0);
+        assert_eq!(sticky_row_delta(&lanes, 2, -24.0), 0);
+        assert_eq!(sticky_row_delta(&lanes, 2, 24.0), 0);
+        // Pulling cleanly out of the lane (>= 65% of 64 px) moves up a track.
+        assert!(sticky_row_delta(&lanes, 2, -45.0) < 0);
+    }
+
+    fn apply_moves(bench: &mut Bench, moves: Vec<ClipMove>) {
+        bench.apply(&Command::MoveClips { moves });
+    }
+
+    fn assert_single_lane(
+        bench: &Bench,
+        lanes_before: usize,
+        lane: concat_doc::model::LaneId,
+        ids: &[ItemId],
+    ) {
+        assert_eq!(
+            doc_view::lanes(bench.doc()).len(),
+            lanes_before,
+            "single-line move must never spawn an upper track"
+        );
+        for id in ids {
+            let item = doc_view::item(bench.doc(), *id).expect("clip exists");
+            assert_eq!(item.lane, lane, "clip {id:?} stayed on the main lane");
+        }
+    }
+
+    #[test]
+    fn single_lane_forward_push_keeps_auto_cut_slices_on_one_line() {
+        let mut bench = Bench::new();
+        let lanes_before = doc_view::lanes(bench.doc()).len();
+        let lane = bench.main_lane();
+        let media = bench.add_media("talk.mp4", MediaKind::Video, 2.0);
+        let c1 = bench.add_clip(media, lane, 0.0);
+        let c2 = bench.add_clip(media, lane, 2.0);
+        let c3 = bench.add_clip(media, lane, 4.0);
+
+        let before = vec![(c1, doc_view::item(bench.doc(), c1).unwrap().clone())];
+        let (moves, lifted) = plan_single_lane_moves(bench.doc(), &before, dur(1.0), true, true);
+        assert_eq!(lifted, Some(false));
+        apply_moves(&mut bench, moves);
+
+        assert_single_lane(&bench, lanes_before, lane, &[c1, c2, c3]);
+        assert_eq!(doc_view::item(bench.doc(), c1).unwrap().start, tick(1.0));
+        assert_eq!(doc_view::item(bench.doc(), c2).unwrap().start, tick(3.0));
+        assert_eq!(doc_view::item(bench.doc(), c3).unwrap().start, tick(5.0));
+    }
+
+    #[test]
+    fn single_lane_reorder_and_back_stops_never_lift_to_upper_track() {
+        let mut bench = Bench::new();
+        let lanes_before = doc_view::lanes(bench.doc()).len();
+        let lane = bench.main_lane();
+        let media = bench.add_media("talk.mp4", MediaKind::Video, 2.0);
+        let c1 = bench.add_clip(media, lane, 0.0);
+        let c2 = bench.add_clip(media, lane, 2.0);
+        let c3 = bench.add_clip(media, lane, 4.0);
+
+        // Drag c2 left slightly into c1 -> clamps flush on the same lane without lifting.
+        let before_c2 = vec![(c2, doc_view::item(bench.doc(), c2).unwrap().clone())];
+        let (moves, lifted) =
+            plan_single_lane_moves(bench.doc(), &before_c2, dur(-0.5), true, false);
+        assert_eq!(lifted, Some(false));
+        apply_moves(&mut bench, moves);
+        assert_single_lane(&bench, lanes_before, lane, &[c1, c2, c3]);
+        assert_eq!(doc_view::item(bench.doc(), c2).unwrap().start, tick(2.0));
+
+        // Drag c2 past c1's midpoint (< 1.0s) -> swaps [c2][c1][c3] cleanly on one lane.
+        let before_c2 = vec![(c2, doc_view::item(bench.doc(), c2).unwrap().clone())];
+        let (moves, _) = plan_single_lane_moves(bench.doc(), &before_c2, dur(-1.5), true, true);
+        apply_moves(&mut bench, moves);
+        assert_single_lane(&bench, lanes_before, lane, &[c1, c2, c3]);
+        assert_eq!(doc_view::item(bench.doc(), c2).unwrap().start, tick(0.0));
+        assert_eq!(doc_view::item(bench.doc(), c1).unwrap().start, tick(2.0));
+        assert_eq!(doc_view::item(bench.doc(), c3).unwrap().start, tick(4.0));
+    }
+
+    #[test]
+    fn single_lane_multi_clip_group_moves_front_and_back_together_on_one_line() {
+        let mut bench = Bench::new();
+        let lanes_before = doc_view::lanes(bench.doc()).len();
+        let lane = bench.main_lane();
+        let media = bench.add_media("talk.mp4", MediaKind::Video, 2.0);
+        let c1 = bench.add_clip(media, lane, 0.0);
+        let c2 = bench.add_clip(media, lane, 4.0);
+        let c3 = bench.add_clip(media, lane, 6.0);
+
+        // Select [c2, c3] and slide them back into the 2s..4s gap together in default mode.
+        let before_group = vec![
+            (c2, doc_view::item(bench.doc(), c2).unwrap().clone()),
+            (c3, doc_view::item(bench.doc(), c3).unwrap().clone()),
+        ];
+        let (moves, lifted) =
+            plan_single_lane_moves(bench.doc(), &before_group, dur(-3.0), false, false);
+        assert_eq!(lifted, Some(false));
+        apply_moves(&mut bench, moves);
+
+        assert_single_lane(&bench, lanes_before, lane, &[c1, c2, c3]);
+        assert_eq!(doc_view::item(bench.doc(), c1).unwrap().start, tick(0.0));
+        assert_eq!(doc_view::item(bench.doc(), c2).unwrap().start, tick(2.0));
+        assert_eq!(doc_view::item(bench.doc(), c3).unwrap().start, tick(4.0));
     }
 }

@@ -1,0 +1,16 @@
+[[probe]]
+name = "middle stays clear"
+input = [0.2, 0.3, 0.4, 1]
+expect = [0.2, 0.3, 0.4, 1]
+
+[[probe]]
+name = "zero strength unchanged"
+at = "min"
+input = [0.2, 0.3, 0.4, 0.6]
+expect = [0.2, 0.3, 0.4, 0.6]
+
+[[probe]]
+name = "max strength center clear"
+at = "max"
+input = [0.2, 0.3, 0.4, 1]
+expect = [0.2, 0.3, 0.4, 1]

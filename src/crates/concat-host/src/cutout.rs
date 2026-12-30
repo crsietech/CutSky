@@ -13,9 +13,8 @@
 //! source.
 //!
 //! Which model: the person model for a person, the object model for an
-//! object, and for a subject left on automatic the person model is tried
-//! on the first frame and the object model takes over when it finds no
-//! one. The choice is written into the store, so the rest of the run and
+//! object, and for a subject left on automatic several frames are checked
+//! for a person before choosing the object model. The choice is written into the store, so the rest of the run and
 //! every later one agree. With nothing downloaded and no network, the
 //! compiled-in person model answers instead.
 //!
@@ -32,8 +31,8 @@ use concat_core::time::{FrameRate, Rational};
 use concat_doc::model::{Model, Subject};
 use concat_export::ClipKind;
 use concat_media::{DecodeOptions, Decoder, FrameSource};
-use concat_vision::segment::Kind;
-use concat_vision::{MASK_RATE, MaskStore, ModelId, Segmenter, mask_dir, models};
+
+use concat_vision::{MASK_RATE, Mask, MaskStore, ModelId, Segmenter, mask_dir, models};
 
 use crate::jobs::{SingleFlight, Tripwire};
 
@@ -234,7 +233,7 @@ impl Cutouts {
         if request.still {
             return usize::from(store.is_empty());
         }
-        missing(&store, &request.ranges).len()
+        missing(&store, &request.ranges, analysis_rate(store.model())).len()
     }
 
     /// Fills the masks `request` is missing. Blocks for the whole run, so
@@ -258,8 +257,8 @@ impl Cutouts {
         let _wire = Tripwire::arm(&Self::dir(request));
 
         // The model the subject names, or for automatic the one the
-        // store already records; the first frame decides otherwise.
-        let mut segmenter = match &request.subject {
+        // store already records. Probe the visible range for a new video.
+        let segmenter = match &request.subject {
             Subject::Person => Some(self.person_or_selfie(&cancel, progress)?),
             Subject::Object => Some(self.downloaded(ModelId::Object, &cancel, progress)?),
             Subject::Auto | Subject::Unknown(_) => match store.model() {
@@ -281,7 +280,7 @@ impl Cutouts {
             let frame_with = |segmenter: &Segmenter| {
                 let (w, h) = size_for(segmenter);
                 let options = DecodeOptions::default().scaled_to(w, h).limited_to(1);
-                let mut decoder = Decoder::open(&request.media_path, &options)
+                let mut decoder = Decoder::open(&request.project.join(&request.media_path), &options)
                     .map_err(|error| error.to_string())?;
                 decoder
                     .next_frame()
@@ -294,11 +293,11 @@ impl Cutouts {
                     let person = self.person_or_selfie(&cancel, progress)?;
                     person.begin();
                     let mask = person.mask(&frame_with(&person)?)?;
-                    if mask.is_blank() {
+                    if !credible_person(&mask) {
                         self.downloaded(ModelId::Object, &cancel, progress)?
                     } else {
                         store.set_model(person.name())?;
-                        store.put(0, &mask)?;
+                        store.put(0, &refine(mask, None))?;
                         progress(Progress::Analysing(1.0));
                         return Ok(1);
                     }
@@ -307,73 +306,114 @@ impl Cutouts {
             segmenter.begin();
             let mask = segmenter.mask(&frame_with(&segmenter)?)?;
             store.set_model(segmenter.name())?;
-            store.put(0, &mask)?;
+            store.put(0, &refine(mask, None))?;
             progress(Progress::Analysing(1.0));
             return Ok(1);
         }
 
-        let wanted = missing(&store, &request.ranges);
+        if request.ranges.is_empty() {
+            return Ok(0);
+        }
+        let active = if let Some(active) = segmenter {
+            active
+        } else {
+            let person = self.person_or_selfie(&cancel, progress)?;
+            let (w, h) = size_for(&person);
+            let mut found = false;
+            // Check the intro and the middle of the longest visible span.
+            // A black leader or a fade must not choose the model for a movie.
+            let &(from, to) = request
+                .ranges
+                .iter()
+                .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)))
+                .unwrap();
+            let mut last = -1.0;
+            for offset in [0.0, 0.4, 1.2, (to - from) * 0.5] {
+                let at = from.max(0.0) + offset;
+                if at >= to || (at - last).abs() < 0.04 {
+                    continue;
+                }
+                last = at;
+                if job.cancelled() {
+                    return Err(Halt::Cancelled);
+                }
+                let options = DecodeOptions::default()
+                    .starting_at(Rational::new((at * 1000.0).round() as i64, 1000))
+                    .scaled_to(w, h)
+                    .limited_to(1);
+                let mut decoder =
+                    Decoder::open(&request.project.join(&request.media_path), &options).map_err(|e| e.to_string())?;
+                if let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
+                    person.begin();
+                    if credible_person(&person.mask(&frame)?) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if found {
+                person
+            } else {
+                self.downloaded(ModelId::Object, &cancel, progress)?
+            }
+        };
+        store.set_model(active.name())?;
+        let rate = analysis_rate(Some(active.name()));
+        let wanted = missing(&store, &request.ranges, rate);
         let total = wanted.len();
         if total == 0 {
             return Ok(0);
         }
-        let step_ms = 1000 / u64::from(MASK_RATE);
-        let mut done = 0usize;
+        let step_ms = 1000 / u64::from(rate);
+        let mut done = 0;
         progress(Progress::Analysing(0.0));
-
-        // Each unbroken run of missing instants is one pass of a decoder
-        // paced to the analysis grid, so no frame is sought twice, and one
-        // run of the person model's memory.
         for run in runs(&wanted, step_ms) {
             let start = Rational::new(run[0] as i64, 1000);
-            let mut active = match &segmenter {
-                Some(segmenter) => Arc::clone(segmenter),
-                None => self.person_or_selfie(&cancel, progress)?,
-            };
-            let open = |segmenter: &Segmenter| {
-                let (w, h) = size_for(segmenter);
-                let options = DecodeOptions::default()
-                    .starting_at(start)
-                    .scaled_to(w, h)
-                    .at_rate(FrameRate::new(Rational::new(i64::from(MASK_RATE), 1)))
-                    .limited_to(run.len() as u64);
-                Decoder::open(&request.media_path, &options).map_err(|error| error.to_string())
-            };
-            let mut decoder = open(&active)?;
+            let (w, h) = size_for(&active);
+            let options = DecodeOptions::default()
+                .starting_at(start)
+                .scaled_to(w, h)
+                .at_rate(FrameRate::new(Rational::new(i64::from(rate), 1)))
+                .limited_to(run.len() as u64);
+            let mut decoder =
+                Decoder::open(&request.project.join(&request.media_path), &options).map_err(|e| e.to_string())?;
             active.begin();
-            let mut next = 0usize;
-            while next < run.len() {
+            let mut previous: Option<Mask> = None;
+            let mut pending = None;
+            for (index, &at) in run.iter().enumerate() {
                 if job.cancelled() {
                     return Err(Halt::Cancelled);
                 }
-                let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? else {
-                    // The file ran out before its stated length: what was
-                    // found is what there is.
-                    break;
-                };
-                let mut mask = active.mask(&frame)?;
-                if segmenter.is_none() {
-                    // Automatic, undecided: the person model has just
-                    // looked at the first frame. Nobody there means the
-                    // object model takes the whole run, from this frame.
-                    if mask.is_blank() && active.kind() != Kind::Object {
-                        active = self.downloaded(ModelId::Object, &cancel, progress)?;
-                        decoder = open(&active)?;
-                        active.begin();
-                        let Some(again) =
-                            decoder.next_frame().map_err(|error| error.to_string())?
-                        else {
-                            break;
-                        };
-                        mask = active.mask(&again)?;
+                let mask = match decoder.next_frame().map_err(|e| e.to_string())? {
+                    Some(frame) => refine(active.mask(&frame)?, previous.as_ref()),
+                    // A fractional last frame can outlive the rate converter.
+                    None if index + 1 == run.len() => previous
+                        .clone()
+                        .or_else(|| {
+                            at.checked_sub(step_ms)
+                                .and_then(|time| store.mask_at(time as f64 / 1000.0))
+                                .map(|m| (*m).clone())
+                        })
+                        .ok_or("No video frame available for background removal")?,
+                    None => {
+                        return Err(Halt::from(
+                            "Video ended before the cutout range. Check the clip out-point.",
+                        ));
                     }
-                    store.set_model(active.name())?;
-                    segmenter = Some(Arc::clone(&active));
-                } else if store.model().is_none() {
-                    store.set_model(active.name())?;
+                };
+                // Bridge one missed detection only where both neighbours agree.
+                if let Some((time, before)) = pending.take() {
+                    if let Some(bridge) = bridge_gap(&before, &mask) {
+                        store.put(time, &bridge)?;
+                    }
                 }
-                store.put(run[next], &mask)?;
-                next += 1;
+                if mask.is_blank() {
+                    if let Some(before) = previous.take().filter(|m| !m.is_blank()) {
+                        pending = Some((at, before));
+                    }
+                }
+                store.put(at, &mask)?;
+                previous = Some(mask);
                 done += 1;
                 progress(Progress::Analysing(done as f32 / total as f32));
             }
@@ -465,11 +505,66 @@ fn or_built_in(
     }
 }
 
+// The recurrent person model is fast enough to sample twice as often.
+// Keep the expensive 1024-square object pass at the normal analysis rate.
+fn analysis_rate(model: Option<&str>) -> u32 {
+    if model == Some(ModelId::Person.name()) {
+        20
+    } else {
+        MASK_RATE
+    }
+}
+
+fn credible_person(mask: &Mask) -> bool {
+    let required = (mask.bytes().len() / 1000).max(1);
+    mask.bytes()
+        .iter()
+        .filter(|&&a| a >= 128)
+        .take(required)
+        .count()
+        == required
+}
+
+// Suppress faint haze and gentle fluctuations on stationary edges. Large
+// alpha differences (motion and cuts) use the current frame immediately.
+fn refine(mut mask: Mask, previous: Option<&Mask>) -> Mask {
+    let prior = previous.filter(|p| p.width() == mask.width() && p.height() == mask.height());
+    for (i, v) in mask.bytes_mut().iter_mut().enumerate() {
+        let current = *v;
+        *v = match current {
+            0..=8 => 0,
+            248..=255 => 255,
+            _ => {
+                if let Some(prev) = prior
+                    .map(|p| p.bytes()[i])
+                    .filter(|v| v.abs_diff(current) <= 20)
+                {
+                    ((u16::from(current) * 3 + u16::from(prev) + 2) / 4) as u8
+                } else {
+                    current
+                }
+            }
+        };
+    }
+    mask
+}
+
+fn bridge_gap(before: &Mask, after: &Mask) -> Option<Mask> {
+    if after.is_blank() || before.width() != after.width() || before.height() != after.height() {
+        return None;
+    }
+    let mut out = before.clone();
+    for (a, b) in out.bytes_mut().iter_mut().zip(after.bytes()) {
+        *a = (*a).min(*b);
+    }
+    (!out.is_blank()).then_some(out)
+}
+
 /// Every instant the ranges need that the store lacks, ascending, once.
-fn missing(store: &MaskStore, ranges: &[(f64, f64)]) -> Vec<u64> {
+fn missing(store: &MaskStore, ranges: &[(f64, f64)], rate: u32) -> Vec<u64> {
     let mut wanted: Vec<u64> = ranges
         .iter()
-        .flat_map(|&(from, to)| store.missing(from, to))
+        .flat_map(|&(from, to)| store.missing_at_rate(from, to, rate))
         .collect();
     wanted.sort_unstable();
     wanted.dedup();
@@ -491,6 +586,59 @@ fn runs(instants: &[u64], step: u64) -> Vec<Vec<u64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_rejects_spurious_person_pixels_and_keeps_motion() {
+        let mut m = Mask::filled(100, 100, 2);
+        m.bytes_mut()[0] = 255;
+        assert!(!credible_person(&m));
+        m.bytes_mut()[0..20].fill(210);
+        assert!(credible_person(&m));
+        let old = Mask::filled(100, 100, 200);
+        let filtered = refine(m, Some(&old));
+        assert_eq!(filtered.at(40, 0), 0);
+        assert_eq!(filtered.at(0, 0), 208);
+        let bridge = bridge_gap(&old, &filtered).unwrap();
+        assert_eq!(bridge.at(0, 0), 200);
+        assert_eq!(bridge.at(40, 0), 0);
+        assert!(bridge_gap(&old, &Mask::filled(100, 100, 0)).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires installed RVM, IS-Net and a 1-second 320x180 test video with objects on gray"]
+    fn auto_video_roundtrip() {
+        let root = PathBuf::from(std::env::var_os("CONCAT_CUTOUT_TEST").unwrap());
+        let data = PathBuf::from(std::env::var_os("CONCAT_CUTOUT_DATA").unwrap());
+        let cutouts = Cutouts::new(&data);
+        for subject in [Subject::Person, Subject::Auto] {
+            let request = AnalyseRequest {
+                project: root.join(format!("test-{}", std::process::id())),
+                media_path: root.join("input.mp4").to_string_lossy().into_owned(),
+                media_size: (320, 180),
+                still: false,
+                subject: subject.clone(),
+                ranges: vec![(0.0, 1.0)],
+            };
+            let count = cutouts.analyse(&request, &mut |_| {}).unwrap();
+            let store = MaskStore::open(&Cutouts::dir(&request));
+            let m = store.mask_at(0.5).unwrap();
+            println!(
+                "{subject:?}: {count} samples, {:?}, middle {}, object {}",
+                store.model(),
+                m.sample(0.5, 0.5),
+                m.sample(0.25, 0.5)
+            );
+            assert_eq!(Cutouts::outstanding(&request), 0);
+            assert_eq!(cutouts.analyse(&request, &mut |_| {}).unwrap(), 0);
+            if subject == Subject::Auto {
+                assert_eq!(store.model(), Some(ModelId::Object.name()));
+                assert!(m.sample(0.5, 0.5) < 0.1);
+                assert!(m.sample(0.25, 0.5) > 0.75);
+            } else {
+                assert_eq!(count, 20);
+            }
+        }
+    }
 
     #[test]
     fn instants_group_into_runs_a_step_apart() {

@@ -18,6 +18,7 @@ import {
 import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "../inspector/grading.slint";
+import { SwitchRow } from "../inspector/controls.slint";
 import { TextPanel } from "../inspector/text-panel.slint";
 import { ShapePanel } from "../inspector/shape-panel.slint";
 import { CaptionList, CaptionListSection } from "../dialogs/captions.slint";
@@ -207,6 +208,7 @@ export component ConfigPane inherits Rectangle {
     /// selected clip's values or the defaults.
     in property <[AppliedParamData]> adjust-params;
     callback adjust-set(key: string, value: float);
+    callback adjust-reset();
     /// The colour panel's wheels and curves, and the picture chain's by link.
     in property <[WheelData]> adjust-wheels;
     in property <[CurveData]> adjust-curves;
@@ -223,6 +225,7 @@ export component ConfigPane inherits Rectangle {
     /// `entry` -1 is the colour panel's, else a link of the picture's chain.
     callback curve-point(entry: int, key: string, point: int, x: float, y: float);
     callback curve-remove(entry: int, key: string, point: int);
+    callback curve-reset(entry: int, key: string);
 
     /// See Editor.inspector-jump-token: the library applied something and
     /// this pane should show it.
@@ -257,6 +260,7 @@ export component ConfigPane inherits Rectangle {
     callback chain-toggle(audio: bool, index: int);
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
+    callback chain-reset(audio: bool, index: int);
     callback chain-set-param(audio: bool, index: int, key: string, value: float);
     /// One treatment on or off for every clip of a batch of sounds.
     callback treatment-batch(id: string, on: bool);
@@ -271,6 +275,7 @@ export component ConfigPane inherits Rectangle {
     /// 3 the shadow.
     callback clip-shape-colour(which: int, value: color);
     callback clip-commit();
+    callback clip-reset(section: string);
     /// The Text tab's font picker and its import button; see Editor.
     in property <[string]> font-families;
     callback import-font();
@@ -292,6 +297,22 @@ export component ConfigPane inherits Rectangle {
     callback clip-enhance-strength(strength: float);
     callback clip-enhance-preview();
     callback clip-enhance-run();
+    in property <bool> apply-all-sections: false;
+    callback set-apply-all-sections(on: bool);
+    in property <bool> free-clip-position: false;
+    callback set-free-clip-position(on: bool);
+    callback clip-face-action(action: string, strength: float);
+    callback clip-apply-retouch(
+        clear: float,
+        smooth: float,
+        whitening: float,
+        blemishes: float,
+        even: float,
+        plump: float,
+        smile-lines: float,
+        dark-circles: float,
+        eye-contact: bool,
+    );
     callback transition-remove();
     callback transition-duration-set(seconds: float);
     callback transition-param-set(key: string, value: float);
@@ -882,6 +903,28 @@ export component ConfigPane inherits Rectangle {
             }
         }
 
+        if root.has-selection && !root.caption-list-shown: Rectangle {
+            height: 36px;
+            background: Theme.panel;
+
+            Rectangle {
+                x: 0;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                SwitchRow {
+                    label: "Apply to all sections on track";
+                    checked: root.apply-all-sections;
+                    toggled(on) => { root.set-apply-all-sections(on); }
+                }
+            }
+        }
+
         if root.has-selection && !root.caption-list-shown: PaneBody {
             // No padding: the inspector rows carry their own 14px inset, and
             // sections run edge to edge so their hairlines reach both sides.
@@ -894,6 +937,8 @@ export component ConfigPane inherits Rectangle {
                     VideoPanel {
                         selected: root.selected;
                         with-speed: !root.is-image && !root.is-shape;
+                        free-clip-position: root.free-clip-position;
+                        set-free-clip-position(on) => { root.set-free-clip-position(on); }
                         applied: root.applied-visual;
                         params: root.visual-params;
                         colours: root.visual-colours;
@@ -919,6 +964,11 @@ export component ConfigPane inherits Rectangle {
                         cutout-painting(on) => { root.cutout-painting(on); }
                         cutout-subject(index) => { root.cutout-subject(index); }
                         cutout-clear => { root.cutout-clear(); }
+                        face-action(action, strength) => { root.clip-face-action(action, strength); }
+                        apply-retouch(clear, smooth, whitening, blemishes, even, plump, smile-lines, dark-circles, eye-contact) => {
+                            root.clip-apply-retouch(clear, smooth, whitening, blemishes, even, plump, smile-lines, dark-circles, eye-contact);
+                        }
+                        reset(section) => { root.clip-reset(section); }
                     }
 
                 }
@@ -927,6 +977,7 @@ export component ConfigPane inherits Rectangle {
                     selected: root.selected;
                     set(field, value) => { root.clip-set(field, value); }
                     commit => { root.clip-commit(); }
+                    reset => { root.clip-reset("animate"); }
                 }
 
                 if root.showing == "Enhance": EnhancePanel {
@@ -936,16 +987,20 @@ export component ConfigPane inherits Rectangle {
                     enhance-strength(strength) => { root.clip-enhance-strength(strength); }
                     enhance-preview => { root.clip-enhance-preview(); }
                     enhance-run => { root.clip-enhance-run(); }
+                    reset => { root.clip-reset("enhance"); }
                 }
 
                 if root.showing == "Adjust": AdjustPanel {
+                    auto-light => { root.clip-face-action("adjust-light", 1); }
                     params: root.adjust-params;
                     wheels: root.adjust-wheels;
                     curves: root.adjust-curves;
                     set(key, value) => { root.adjust-set(key, value); }
                     curve-point(key, point, x, y) => { root.curve-point(-1, key, point, x, y); }
                     curve-remove(key, point) => { root.curve-remove(-1, key, point); }
+                    curve-reset(key) => { root.curve-reset(-1, key); }
                     commit => { root.clip-commit(); }
+                    reset => { root.adjust-reset(); }
                 }
 
                 if root.showing == "Layer": FilterPanel {
@@ -954,6 +1009,7 @@ export component ConfigPane inherits Rectangle {
                         : I18n.t("clipInspector.layerTreatsEverythingUnder");
                     set(field, value) => { root.clip-set(field, value); }
                     commit => { root.clip-commit(); }
+                    reset(section) => { root.clip-reset(section); }
                 }
 
                 if root.showing == "Shape": ShapePanel {
@@ -961,10 +1017,13 @@ export component ConfigPane inherits Rectangle {
                     set(field, value) => { root.clip-set(field, value); }
                     set-colour(which, value) => { root.clip-shape-colour(which, value); }
                     commit => { root.clip-commit(); }
+                    reset(section) => { root.clip-reset(section); }
                 }
 
                 if root.showing == "Text": TextPanel {
                     selected: root.selected;
+                    free-clip-position: root.free-clip-position;
+                    set-free-clip-position(on) => { root.set-free-clip-position(on); }
                     families: root.font-families;
                     focus-wanted: root.words-wanted;
                     focus-taken => { root.words-wanted = false; }
@@ -977,6 +1036,7 @@ export component ConfigPane inherits Rectangle {
                     commit => { root.clip-commit(); }
                     import-font => { root.import-font(); }
                     set-default => { root.text-style-default(); }
+                    reset(section) => { root.clip-reset(section); }
                 }
 
                 // Audio: the level and fades, then the voice and room chain
@@ -991,6 +1051,7 @@ export component ConfigPane inherits Rectangle {
                         with-speed: root.is-audio;
                         set(field, value) => { root.clip-set(field, value); }
                         commit => { root.clip-commit(); }
+                        reset(section) => { root.clip-reset(section); }
                     }
                     // The three treatments, between the mix and the library:
                     // they are chain links like any other, but they are the
@@ -1045,6 +1106,7 @@ export component ConfigPane inherits Rectangle {
                         toggle(index) => { root.chain-toggle(true, index); }
                         move-by(index, delta) => { root.chain-move-by(true, index, delta); }
                         remove(index) => { root.chain-remove(true, index); }
+                        reset(index) => { root.chain-reset(true, index); }
                         set-param(index, key, value) => {
                             root.chain-set-param(true, index, key, value);
                         }
@@ -1073,6 +1135,7 @@ export component ConfigPane inherits Rectangle {
                     toggle(index) => { root.chain-toggle(false, index); }
                     move-by(index, delta) => { root.chain-move-by(false, index, delta); }
                     remove(index) => { root.chain-remove(false, index); }
+                    reset(index) => { root.chain-reset(false, index); }
                     set-param(index, key, value) => {
                         root.chain-set-param(false, index, key, value);
                     }
@@ -1086,6 +1149,9 @@ export component ConfigPane inherits Rectangle {
                     }
                     curve-remove(index, key, point) => {
                         root.curve-remove(index, key, point);
+                    }
+                    curve-reset(index, key) => {
+                        root.curve-reset(index, key);
                     }
                     commit => { root.clip-commit(); }
                 }

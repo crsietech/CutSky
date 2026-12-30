@@ -259,6 +259,9 @@ pub struct SavedLayout {
     pub wide: Option<crate::dock::SavedDock>,
     /// The dock a narrow one shows; see `studio::COMPACT_WIDTH`.
     pub compact: Option<crate::dock::SavedDock>,
+    /// Optional user-saved custom layout docks.
+    pub custom_wide: Option<crate::dock::SavedDock>,
+    pub custom_compact: Option<crate::dock::SavedDock>,
     /// The window's size in logical pixels when it was last not maximised,
     /// so a maximised window restored comes back to that size.
     pub width: Option<f32>,

@@ -1,0 +1,14 @@
+id = "concat.neon-hook"
+name = "Neon hook"
+language = "Latin"
+order = 66
+
+[style]
+content = "NEON"
+fontFamily = "Montserrat"
+fontWeight = 900
+fontSize = 0.11
+color = "#5ef2ff"
+strokeWidth = 0.009
+strokeColor = "#0b1026"
+shadow = true

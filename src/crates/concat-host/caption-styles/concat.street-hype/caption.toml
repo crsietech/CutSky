@@ -1,0 +1,47 @@
+# Tall streetwear-poster caption in uppercase Bebas Neue: pops hard with
+# alternating orange, cyan, and yellow highlight colors.
+format = 1
+
+[caption]
+id = "concat.street-hype"
+name_key = "captionStyle.streetHype"
+[caption.names]
+en = "Street Hype"
+
+[caption.samples]
+en = "BIG DROP\nHITS LOUD"
+fr = "UN GROS SON\nQUI CLAQUE"
+ja = "強く響く\nドロップ"
+ur = "زوردار دھماکہ\nنمایاں انداز"
+"zh-Hans" = "重磅节奏\n震撼登场"
+
+[layout]
+chars_per_line = 20
+lines = 1
+words_per_line = 3
+max_seconds = 2.0
+
+[look]
+font_family = "Bebas Neue"
+font_weight = 400
+size = 1.38
+case = "upper"
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.009
+shadow = true
+
+[words.spoken]
+color = "#ff7a00"
+scale = 1.14
+
+[words.keyword]
+color = "#00e5ff"
+
+[motion]
+kind = "pop"
+seconds = 0.12
+
+[variety]
+spoken_colors = ["#ff7a00", "#00e5ff", "#ffe600"]
+order = "sequence"

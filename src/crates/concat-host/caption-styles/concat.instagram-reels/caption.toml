@@ -1,0 +1,55 @@
+format = 1
+
+[caption]
+id = "concat.instagram-reels"
+name_key = "captionStyle.instagramReels"
+[caption.names]
+en = "Instagram Reels"
+
+[caption.samples]
+en = "Save this tip\nfor your next reel"
+fr = "Garde cette astuce\npour ton reel"
+ja = "次のリールのために\n保存してね"
+ur = "اپنے اگلے ریل کے لیے\nمحفوظ کریں"
+"zh-Hans" = "收藏这个技巧\n用于下个视频"
+
+[layout]
+chars_per_line = 26
+lines = 2
+words_per_line = 4
+max_seconds = 3.0
+
+[look]
+font_family = "Space Grotesk"
+font_weight = 700
+size = 1.06
+color = "#ffffff"
+case = "original"
+outline = "#000000"
+outline_width = 0.004
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.6
+
+[words.spoken]
+color = "#ffffff"
+scale = 1.1
+plate = "#e1306c"
+
+[words.keyword]
+color = "#f77737"
+
+[words.other_line]
+opacity = 0.55
+
+[motion]
+kind = "scale-zoom"
+seconds = 0.2
+intensity = 0.9
+easing = "ease-out"
+
+[variety]
+spoken_colors = ["#e1306c", "#fd1d1d", "#f77737"]
+order = "sequence"

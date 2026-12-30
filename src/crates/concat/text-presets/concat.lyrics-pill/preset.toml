@@ -1,0 +1,16 @@
+id = "concat.lyrics-pill"
+name = "Lyrics pill"
+language = "Latin"
+order = 65
+
+[style]
+content = "sing along"
+fontFamily = "Space Grotesk"
+fontWeight = 700
+fontSize = 0.065
+color = "#f8fafc"
+background = "#181825d9"
+backgroundRadius = 0.35
+backgroundPaddingX = 0.025
+backgroundPaddingY = 0.012
+shadow = false

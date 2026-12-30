@@ -1,0 +1,53 @@
+format = 1
+
+[caption]
+id = "concat.rap-lyrics"
+name_key = "captionStyle.rapLyrics"
+[caption.names]
+en = "Rap Lyrics"
+
+[caption.samples]
+en = "FAST BARS\nNO BRAKES"
+fr = "FLOW RAPIDE\nSANS FREIN"
+ja = "止まらない\n高速ラップ"
+ur = "تیز بول\nکوئی بریک نہیں"
+"zh-Hans" = "疾速韵脚\n永不刹车"
+
+[layout]
+chars_per_line = 18
+lines = 1
+words_per_line = 2
+max_seconds = 1.8
+
+[look]
+font_family = "Bebas Neue"
+font_weight = 400
+size = 1.3
+color = "#ffffff"
+case = "upper"
+outline = "#000000"
+outline_width = 0.008
+shadow = true
+
+[words.upcoming]
+opacity = 0.35
+
+[words.spoken]
+color = "#ef4444"
+scale = 1.18
+
+[words.said]
+color = "#e2e8f0"
+
+[words.keyword]
+color = "#facc15"
+
+[motion]
+kind = "letter-by-letter"
+seconds = 0.14
+intensity = 1.2
+easing = "ease-out"
+
+[variety]
+spoken_colors = ["#ef4444", "#facc15", "#f97316"]
+order = "sequence"

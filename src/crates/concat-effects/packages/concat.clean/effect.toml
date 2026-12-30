@@ -21,3 +21,7 @@ unit = "%"
 [wgsl]
 entry = "effect.wgsl"
 space = "display"
+
+# Show full strength on the shelf card so the subtle curve and red calming read clearly.
+[card]
+params = { amount = 100 }

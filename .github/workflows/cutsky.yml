@@ -1,0 +1,501 @@
+name: CutSky desktop builds
+'on':
+  workflow_dispatch: null
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  ORT_VERSION: 1.28.0
+  ORT_INTEL_MAC_VERSION: 1.23.2
+  WIX_VERSION: 6.0.2
+  MACOSX_DEPLOYMENT_TARGET: '12.0'
+  GGML_NATIVE: 'OFF'
+jobs:
+  app:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: macos
+          arch: arm64
+          os: macos-15
+          target: aarch64-apple-darwin
+        - platform: macos
+          arch: x86_64
+          os: macos-15-intel
+          target: x86_64-apple-darwin
+        - platform: linux
+          arch: x86_64
+          os: ubuntu-22.04
+          target: x86_64-unknown-linux-gnu
+          ffmpeg: linux64
+          ort: x64
+          nfpm: amd64
+          appimage: x86_64
+          ggml: variants
+        - platform: linux
+          arch: aarch64
+          os: ubuntu-22.04-arm
+          target: aarch64-unknown-linux-gnu
+          ffmpeg: linuxarm64
+          ort: aarch64
+          nfpm: arm64
+          appimage: aarch64
+        - platform: windows
+          arch: x86_64
+          os: windows-2022
+          target: x86_64-pc-windows-msvc
+          ffmpeg: win64
+          ort: win-x64
+          llvm: win64
+          vc: x64
+          inno: x64compatible
+          wix: x64
+          ggml: variants
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 190
+    env:
+      GGML_BACKEND_DL: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      GGML_VULKAN: ${{ matrix.platform == 'windows' && matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      GGML_CPU_ALL_VARIANTS: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      GGML_AVX2: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+      GGML_FMA: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+      GGML_F16C: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+      GGML_BMI2: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+    - name: The pinned toolchain
+      id: toolchain
+      shell: bash
+      run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' src/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      with:
+        toolchain: ${{ steps.toolchain.outputs.channel }}
+    - name: Read the version
+      id: version
+      shell: bash
+      run: |
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' src/Cargo.toml | head -1)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "Building CutSky $version for ${{ matrix.target }}"
+    - name: System libraries (Linux)
+      if: matrix.platform == 'linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev \
+          libgtk-3-dev libasound2-dev libclang-dev cmake libxkbcommon-x11-0
+    - name: FFmpeg development libraries (Linux)
+      if: matrix.platform == 'linux'
+      run: |
+        set -euo pipefail
+        scripts/ci/fetch.sh "ffmpeg-${{ matrix.ffmpeg }}" ffmpeg.tar.xz
+        mkdir -p ffmpeg-dev
+        tar -xf ffmpeg.tar.xz -C ffmpeg-dev --strip-components=1
+        {
+          echo "FFMPEG_DIR=$PWD/ffmpeg-dev"
+          echo "LD_LIBRARY_PATH=$PWD/ffmpeg-dev/lib"
+          # The shipped binary finds the libraries beside itself, in lib/.
+          # --disable-new-dtags makes that an old-style DT_RPATH, which is
+          # consulted for *every* object in the process - DT_RUNPATH is
+          # not transitive, so libavformat's own load of libavcodec would
+          # ignore it and the staged binary would not stand alone.
+          echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,\$ORIGIN/lib -C link-arg=-Wl,--disable-new-dtags"
+        } >> "$GITHUB_ENV"
+    - name: ONNX Runtime (Linux)
+      if: matrix.platform == 'linux'
+      run: |
+        set -euo pipefail
+        stem="onnxruntime-linux-${{ matrix.ort }}-$ORT_VERSION"
+        scripts/ci/onnxruntime.sh "linux-${{ matrix.ort }}"
+        test -f "$stem/lib/libonnxruntime.so.$ORT_VERSION"
+        # The layout carries the soname and the full version; the linker
+        # asks for the bare name.
+        ln -sf "libonnxruntime.so.$ORT_VERSION" "$stem/lib/libonnxruntime.so"
+        {
+          echo "ORT_LIB_LOCATION=$PWD/$stem/lib"
+          echo "ORT_PREFER_DYNAMIC_LINK=1"
+          echo "ORT_DIR=$PWD/$stem"
+        } >> "$GITHUB_ENV"
+    - name: Codec libraries (macOS)
+      id: codecs
+      if: matrix.platform == 'macos'
+      run: |
+        set -euo pipefail
+        brew install cmake dylibbundler pkgconf nasm libvpx svt-av1 opus dav1d
+        echo "versions=$(brew list --versions libvpx svt-av1 opus dav1d | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+    - name: FFmpeg for macOS (cached)
+      id: ffmpeg-macos
+      if: matrix.platform == 'macos'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: src/vendor/ffmpeg/macos
+        key: ffmpeg-macos-${{ matrix.arch }}-${{ hashFiles('src/scripts/ffmpeg-macos.sh') }}-${{ steps.codecs.outputs.versions }}
+    - name: FFmpeg for macOS
+      if: matrix.platform == 'macos' && steps.ffmpeg-macos.outputs.cache-hit != 'true'
+      run: src/scripts/ffmpeg-macos.sh
+    - name: FFmpeg for macOS (save)
+      if: matrix.platform == 'macos' && steps.ffmpeg-macos.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: src/vendor/ffmpeg/macos
+        key: ${{ steps.ffmpeg-macos.outputs.cache-primary-key }}
+    - name: FFmpeg development libraries (macOS)
+      if: matrix.platform == 'macos'
+      run: |
+        set -euo pipefail
+        echo "FFMPEG_DIR=$PWD/src/vendor/ffmpeg/macos" >> "$GITHUB_ENV"
+        # ggml's Metal code asks `@available(macOS 15, *)` before using
+        # residency sets. Below that deployment target the question is
+        # answered at run time by ___isPlatformVersionAtLeast, which lives
+        # in clang's compiler-rt - and rustc links with -nodefaultlibs, so
+        # nothing pulls that archive in. Name it on the link line. (A
+        # build on a developer's Mac never sees this: with no deployment
+        # target set, the check is folded away at compile time.)
+        echo "RUSTFLAGS=-C link-arg=$(xcrun clang --print-file-name=libclang_rt.osx.a)" >> "$GITHUB_ENV"
+    - name: ONNX Runtime (Intel macOS)
+      if: matrix.platform == 'macos' && matrix.arch == 'x86_64'
+      run: |
+        set -euo pipefail
+        stem="onnxruntime-osx-x86_64-$ORT_INTEL_MAC_VERSION"
+        scripts/ci/onnxruntime.sh osx-x86_64
+        test -f "$stem/lib/libonnxruntime.$ORT_INTEL_MAC_VERSION.dylib"
+        echo "ORT_MAC_DYLIB=$PWD/$stem/lib/libonnxruntime.$ORT_INTEL_MAC_VERSION.dylib" >> "$GITHUB_ENV"
+    - name: Thin LTO (Intel macOS)
+      if: matrix.platform == 'macos' && matrix.arch == 'x86_64'
+      run: |
+        {
+          echo "CARGO_PROFILE_APP_LTO=thin"
+          echo "CARGO_PROFILE_APP_CODEGEN_UNITS=16"
+        } >> "$GITHUB_ENV"
+    - name: FFmpeg development libraries and LLVM (Windows)
+      if: matrix.platform == 'windows'
+      timeout-minutes: 15
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $bash = "$env:ProgramFiles\Git\bin\bash.exe"
+        & $bash scripts/ci/fetch.sh "llvm-${{ matrix.llvm }}" llvm.exe
+        if ($LASTEXITCODE -ne 0) { throw "the LLVM download failed" }
+        Start-Process -Wait -FilePath .\llvm.exe -ArgumentList "/S", "/D=C:\llvm"
+        if (-not (Test-Path C:\llvm\bin\libclang.dll)) { throw "LLVM did not install to C:\llvm" }
+        # The installer is not needed once LLVM is in place. On Windows on
+        # ARM it can still hold its own file open after it returns, which
+        # turned the deletion into the step's failure in v0.2.7-rc.1; a
+        # left-over installer in the workspace harms nothing.
+        Remove-Item llvm.exe -ErrorAction SilentlyContinue
+        if ("${{ matrix.arch }}" -eq "aarch64") {
+          "CC=clang-cl" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CXX=clang-cl" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CXXFLAGS=-EHsc" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append
+        }
+        "C:\llvm\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+        "LIBCLANG_PATH=C:\llvm\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+        & $bash scripts/ci/fetch.sh "ffmpeg-${{ matrix.ffmpeg }}" ffmpeg-win.zip
+        if ($LASTEXITCODE -ne 0) { throw "the FFmpeg download failed" }
+        Expand-Archive ffmpeg-win.zip -DestinationPath ffdl
+        $dir = (Get-ChildItem ffdl -Directory | Select-Object -First 1).FullName
+        "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+    - name: Vulkan SDK (Windows)
+      if: matrix.platform == 'windows' && matrix.ggml == 'variants'
+      timeout-minutes: 15
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        & "$env:ProgramFiles\Git\bin\bash.exe" scripts/ci/fetch.sh vulkan-sdk-win64 vulkan-sdk.exe
+        if ($LASTEXITCODE -ne 0) { throw "the Vulkan SDK download failed" }
+        Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--root", "C:\VulkanSDK", "--accept-licenses", "--default-answer", "--confirm-command", "install"
+        if (-not (Test-Path C:\VulkanSDK\Bin\glslc.exe)) { throw "the Vulkan SDK did not install to C:\VulkanSDK" }
+        if (-not (Test-Path C:\VulkanSDK\Lib\vulkan-1.lib)) { throw "the Vulkan SDK has no vulkan-1.lib" }
+        Remove-Item vulkan-sdk.exe -ErrorAction SilentlyContinue
+        "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+    - name: ONNX Runtime (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        & "$env:ProgramFiles\Git\bin\bash.exe" scripts/ci/onnxruntime.sh "${{ matrix.ort }}"
+        if ($LASTEXITCODE -ne 0) { throw "the ONNX Runtime download failed" }
+        $dir = "$PWD\onnxruntime-${{ matrix.ort }}-$env:ORT_VERSION"
+        if (-not (Test-Path "$dir\lib\onnxruntime.lib")) { throw "$dir\lib\onnxruntime.lib is not there" }
+        if (-not (Test-Path "$dir\lib\onnxruntime.dll")) { throw "$dir\lib\onnxruntime.dll is not there" }
+        "ORT_LIB_LOCATION=$dir\lib" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "ORT_PREFER_DYNAMIC_LINK=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "ORT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "$dir\lib" | Out-File -FilePath $env:GITHUB_PATH -Append
+    - name: A short path to target (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        New-Item -ItemType Directory -Force src\target | Out-Null
+        subst T: "$PWD\src\target"
+        if (-not (Test-Path T:\)) { throw "subst did not map T: to src\target" }
+        "CARGO_TARGET_DIR=T:\" | Out-File -FilePath $env:GITHUB_ENV -Append
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        workspaces: src
+        key: ${{ matrix.target }}
+        env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
+    - name: Room for the build's peak memory (Linux)
+      if: matrix.platform == 'linux'
+      run: |
+        set -euo pipefail
+        avail_gb() { echo $(( $(df --output=avail -k "$1" | tail -1) / 1024 / 1024 )); }
+        free -h
+        df -h / /mnt 2>/dev/null || df -h /
+        # On the second disk when the runner has one with more room;
+        # beside the build otherwise, leaving it 16 GB to build in.
+        dir=/
+        reserve=16
+        if [ -d /mnt ] && [ "$(avail_gb /mnt)" -gt "$(avail_gb /)" ]; then dir=/mnt; reserve=2; fi
+        size=$(( $(avail_gb "$dir") - reserve ))
+        if [ "$size" -gt 16 ]; then size=16; fi
+        if [ "$size" -lt 8 ]; then
+          echo "no room for a swap file: $(avail_gb "$dir") GB free on $dir" >&2
+          exit 1
+        fi
+        sudo fallocate -l "${size}G" "$dir/build.swap"
+        sudo chmod 600 "$dir/build.swap"
+        sudo mkswap "$dir/build.swap" >/dev/null
+        sudo swapon "$dir/build.swap"
+        free -h
+    - name: Build
+      timeout-minutes: 100
+      shell: bash
+      working-directory: src
+      run: |
+        set -o pipefail
+        cargo build --locked --profile app -p concat --target ${{ matrix.target }} 2>&1 | tee build.log
+    - name: Build log to the summary (failure only)
+      if: failure()
+      shell: bash
+      run: |
+        if [ -f src/build.log ]; then
+          {
+            echo "### Build failed: ${{ matrix.target }}"
+            echo '```'
+            tail -n 150 src/build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+    - name: Bundle (macOS)
+      if: matrix.platform == 'macos'
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        app=CutSky.app
+        rm -rf "$app"
+        mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+        cp "src/target/${{ matrix.target }}/app/concat" "$app/Contents/MacOS/concat"
+
+        # The icon set Apple wants: each size and its @2x twin.
+        iconset=CutSky.iconset
+        rm -rf "$iconset"; mkdir "$iconset"
+        for size in 16 32 128 256 512; do
+          sips -z "$size" "$size" assets/icons/cutsky.png --out "$iconset/icon_${size}x${size}.png"
+          n=$((size*2))
+          sips -z "$n" "$n" assets/icons/cutsky.png --out "$iconset/icon_${size}x${size}@2x.png"
+        done
+        iconutil -c icns "$iconset" -o "$app/Contents/Resources/CutSky.icns"
+
+        cat > "$app/Contents/Info.plist" <<PLIST
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>CFBundleName</key><string>CutSky</string>
+          <key>CFBundleDisplayName</key><string>CutSky</string>
+          <key>CFBundleIdentifier</key><string>com.crsie.cutsky</string>
+          <key>CFBundleVersion</key><string>${VERSION}</string>
+          <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+          <key>CFBundleExecutable</key><string>concat</string>
+          <key>CFBundleIconFile</key><string>CutSky</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET}</string>
+          <key>NSHighResolutionCapable</key><true/>
+          <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+          <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+          <key>NSHumanReadableCopyright</key><string>AGPL-3.0-or-later. See THIRD_PARTY_NOTICES.md.</string>
+          <key>NSMicrophoneUsageDescription</key><string>CutSky records voiceovers from your microphone.</string>
+        </dict>
+        </plist>
+        PLIST
+
+        # Every non-system dylib the binary (and those dylibs) load, copied
+        # in and re-pointed at @executable_path/../Frameworks.
+        dylibbundler -od -b \
+          -x "$app/Contents/MacOS/concat" \
+          -d "$app/Contents/Frameworks" \
+          -p @executable_path/../Frameworks
+
+        # Nothing outside the bundle may remain: a load path into
+        # Homebrew would break on a Mac without it.
+        if otool -L "$app/Contents/MacOS/concat" | grep -E '/opt/homebrew|/usr/local' ; then
+          echo "the binary still loads libraries from outside the bundle" >&2
+          exit 1
+        fi
+
+        # ONNX Runtime is never linked at launch: on an Intel Mac it is
+        # loaded at first use from Frameworks, under the name the app
+        # looks for (concat-vision's onnx.rs), and on Apple silicon it is
+        # inside the binary. A link here is #333 back: the app closing at
+        # launch on every macOS older than the runtime.
+        if otool -L "$app/Contents/MacOS/concat" | grep libonnxruntime ; then
+          echo "the binary links ONNX Runtime at launch" >&2
+          exit 1
+        fi
+        lazy=()
+        if [ -n "${ORT_MAC_DYLIB:-}" ]; then
+          cp "$ORT_MAC_DYLIB" "$app/Contents/Frameworks/libonnxruntime.dylib"
+          lazy=(--lazy Contents/Frameworks/libonnxruntime.dylib)
+        fi
+
+        # Every library in the bundle against the floor it declares. A
+        # warning for now: FFmpeg is built here for the floor, but the
+        # codec libraries it links are Homebrew's, built for the runner's
+        # macOS. ONNX Runtime is listed apart, with the macOS it
+        # needs: the app reads that same field before loading it, and on
+        # an older one the AI features say so instead.
+        scripts/ci/check-min-os.sh "$app" "$MACOSX_DEPLOYMENT_TARGET" ${lazy[@]+"${lazy[@]}"}
+
+        cp docs/CutSky-Guide.html "$app/Contents/MacOS/"
+        cp LICENSE THIRD_PARTY_NOTICES.md CUTSKY.md "$app/Contents/Resources/"
+        codesign --force --deep --sign - "$app"
+        "$app/Contents/MacOS/concat" --version
+        mkdir -p dist
+        hdiutil create -volname CutSky -srcfolder "$app" -format UDZO "dist/CutSky-macos-${{ matrix.arch }}.dmg"
+    - name: Stage (Linux)
+      if: matrix.platform == 'linux'
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        set -euo pipefail
+        name="CutSky-${VERSION}-linux-${{ matrix.arch }}"
+        mkdir -p "stage/$name/lib"
+        cp "src/target/${{ matrix.target }}/app/concat" "stage/$name/concat"
+        cp -a ffmpeg-dev/lib/*.so* "stage/$name/lib/"
+        cp -a "$ORT_DIR"/lib/libonnxruntime.so* "stage/$name/lib/"
+        # whisper's shared libraries and its CPU modules, one per x86_64
+        # generation (the job's `env` says why), from where whisper-rs-sys
+        # installed them: libraries in lib/, modules in bin/. Its build
+        # also copies them beside the binary, for `cargo run`, but a build
+        # the cache satisfied does not run that script again, and the
+        # cache does not promise to keep loose files at the top of a
+        # profile. In lib/ the rpath finds the libraries and
+        # concat-speech's `cpu_backend` the modules.
+        if [ "${{ matrix.ggml }}" = variants ]; then
+          # Newest first by time, which find does not sort by; the names
+          # are cargo's hashed folders, plain letters and digits.
+          # shellcheck disable=SC2012
+          out=$(ls -dt "src/target/${{ matrix.target }}/app/build"/whisper-rs-sys-*/out/bin | head -1)
+          out=${out%/bin}
+          echo "whisper's build: $out"
+          cp -a "$out"/lib*/libwhisper.so* "$out"/lib*/libggml*.so* "$out"/bin/libggml-cpu-*.so "stage/$name/lib/"
+          for module in x64 sandybridge haswell; do
+            test -f "stage/$name/lib/libggml-cpu-$module.so" \
+              || { echo "libggml-cpu-$module.so is missing from the build" >&2; exit 1; }
+          done
+        fi
+        cp assets/icons/cutsky.png "stage/$name/concat.png"
+        cat > "stage/$name/concat.desktop" <<DESKTOP
+        [Desktop Entry]
+        Type=Application
+        Name=CutSky
+        Comment=Video editor
+        Exec=concat
+        Icon=concat
+        Categories=AudioVideo;Video;
+        Terminal=false
+        StartupWMClass=concat
+        DESKTOP
+        cp LICENSE THIRD_PARTY_NOTICES.md "stage/$name/"
+        # The binary must resolve every library from the folder alone.
+        # The whole ldd report goes to the public summary when it does
+        # not, so the failure names the library instead of just a step.
+        report=$(env -u LD_LIBRARY_PATH ldd "stage/$name/concat" || true)
+        if grep -i 'not found' <<<"$report"; then
+          {
+            echo "### Unresolved libraries: ${{ matrix.target }}"
+            echo '```'
+            echo "$report"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$report"
+          echo "the binary does not resolve every library from its own folder" >&2
+          exit 1
+        fi
+
+        cp docs/CutSky-Guide.html CUTSKY.md "stage/$name/"
+        mv "stage/$name/concat" "stage/$name/CutSky"
+        sed -i 's/^Exec=concat$/Exec=CutSky/' "stage/$name/concat.desktop"
+        "stage/$name/CutSky" --version
+        mkdir -p dist
+        tar -C stage -czf "dist/$name.tar.gz" "$name"
+    - name: Stage (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        $ErrorActionPreference = "Stop"
+        $name = "CutSky-$env:VERSION-windows-${{ matrix.arch }}"
+        $dir = "stage\$name"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Copy-Item "src\target\${{ matrix.target }}\app\concat.exe" $dir
+        Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $dir
+        Copy-Item "$env:ORT_DIR\lib\*.dll" $dir
+        # whisper's DLLs and its CPU modules, one per x86_64 generation
+        # (the job's `env` says why), from the bin\ whisper-rs-sys
+        # installed them to; see the Linux stage for why not from beside
+        # the program. Beside concat.exe Windows finds the DLLs and
+        # concat-speech's `cpu_backend` the modules.
+        if ("${{ matrix.ggml }}" -eq "variants") {
+          $built = Get-ChildItem "src\target\${{ matrix.target }}\app\build\whisper-rs-sys-*\out\bin\ggml-cpu-x64.dll" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $built) { throw "whisper-rs-sys installed no ggml-cpu-x64.dll" }
+          Write-Host "whisper's build: $($built.DirectoryName)"
+          Copy-Item "$($built.DirectoryName)\whisper.dll", "$($built.DirectoryName)\ggml*.dll" $dir
+          foreach ($module in "x64", "sandybridge", "haswell") {
+            if (-not (Test-Path "$dir\ggml-cpu-$module.dll")) { throw "ggml-cpu-$module.dll is missing from the build" }
+          }
+          if (-not (Test-Path "$dir\ggml-vulkan.dll")) { throw "ggml-vulkan.dll is missing from the build" }
+        }
+        Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $dir
+        # The Visual C++ runtime DLLs anything in the folder imports, from
+        # the newest redistributable folder Visual Studio carries.
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+        $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\${{ matrix.vc }}\Microsoft.VC14*.CRT" -Directory |
+          Sort-Object FullName -Descending | Select-Object -First 1
+        if (-not $crt) { throw "no Visual C++ redistributable folder for ${{ matrix.vc }} under $vs" }
+        $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\bin\Host*\*\dumpbin.exe" | Select-Object -First 1
+        # Twice over: msvcp140.dll, once copied, imports vcruntime140.dll.
+        foreach ($pass in 1, 2) {
+          foreach ($pe in Get-ChildItem $dir -File -Include *.exe, *.dll -Recurse) {
+            foreach ($line in & $dumpbin /nologo /dependents $pe.FullName) {
+              $dll = $line.Trim()
+              if ($dll -match "\.dll$" -and (Test-Path "$($crt.FullName)\$dll") -and -not (Test-Path "$dir\$dll")) {
+                Write-Host "$($pe.Name) imports $dll; copying it from $($crt.FullName)"
+                Copy-Item "$($crt.FullName)\$dll" $dir
+              }
+            }
+          }
+        }
+        Get-ChildItem $dir | Format-Table Name, Length
+
+        Rename-Item "$dir\concat.exe" CutSky.exe
+        Copy-Item docs/CutSky-Guide.html,CUTSKY.md $dir
+        & "$dir\CutSky.exe" --version | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Startup failed" }
+        New-Item -ItemType Directory dist | Out-Null
+        ./scripts/BuildLocalSetup.ps1 -Bundle "$PWD\$dir" -Output "dist\$name-Setup.exe"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: CutSky-${{ matrix.platform }}-${{ matrix.arch }}
+        path: dist/*
+        if-no-files-found: error

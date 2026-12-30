@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-poem"
+name_key = "captionStyle.lyricPoem"
+[caption.names]
+en = "Poem"
+[caption.samples]
+en = "beneath the moon"
+fr = "Sous la lune"
+ja = "月の下で"
+ur = "چاند کے نیچے"
+zh-Hans = "月光下"
+
+[layout]
+chars_per_line = 32
+lines = 1
+words_per_line = 4
+max_seconds = 4.04
+
+[look]
+font_family = "Georgia"
+font_weight = 400
+case = "lower"
+size = 0.98
+color = "#fff4dc"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffda91"
+scale = 1.1
+[words.said]
+color = "#fff4dc"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "fade"
+seconds = 0.26

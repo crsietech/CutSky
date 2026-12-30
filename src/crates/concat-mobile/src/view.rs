@@ -443,6 +443,16 @@ fn motion(motion: &Motion) -> wire::ClipMotion {
         kind: step.name.clone(),
         seconds: step.len.dur().display_seconds(),
     };
+    let opts = |o: &concat_doc::model::MotionOpts| -> Option<wire::MotionOpts> {
+        (*o != concat_doc::model::MotionOpts::default()).then(|| wire::MotionOpts {
+            delay: o.delay,
+            speed: o.speed,
+            intensity: o.intensity,
+            direction: o.direction,
+            easing: Some(o.easing.clone()),
+            loop_count: o.loop_count,
+        })
+    };
     wire::ClipMotion {
         enter: motion.enter.as_ref().map(moving),
         exit: motion.exit.as_ref().map(moving),
@@ -451,6 +461,9 @@ fn motion(motion: &Motion) -> wire::ClipMotion {
             seconds: lap.lap.dur().display_seconds(),
             amount: lap.amount,
         }),
+        enter_opts: opts(&motion.enter_opts),
+        exit_opts: opts(&motion.exit_opts),
+        repeat_opts: opts(&motion.repeat_opts),
     }
 }
 

@@ -1,0 +1,43 @@
+format = 1
+[caption]
+id = "concat.lyric-dark-wave"
+name_key = "captionStyle.lyricDarkWave"
+[caption.names]
+en = "Dark Wave"
+[caption.samples]
+en = "Let it burn"
+fr = "Laisse brûler"
+ja = "燃やして"
+ur = "جلنے دو"
+zh-Hans = "让它燃烧"
+
+[layout]
+chars_per_line = 24
+lines = 1
+words_per_line = 3
+max_seconds = 3.38
+
+[look]
+font_family = "Impact"
+font_weight = 900
+case = "upper"
+size = 1.21
+color = "#ec491e"
+line_height = 1.06
+shadow = true
+outline = "#781a15"
+outline_width = 0.005
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#ffb34c"
+scale = 1.1
+[words.said]
+color = "#ec491e"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "shake"
+seconds = 0.16

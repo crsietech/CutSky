@@ -1,0 +1,43 @@
+format = 1
+[caption]
+id = "concat.lyric-gold-flip"
+name_key = "captionStyle.lyricGoldFlip"
+[caption.names]
+en = "Gold Flip"
+[caption.samples]
+en = "Let go"
+fr = "Lâche prise"
+ja = "手放して"
+ur = "چھوڑ دو"
+zh-Hans = "放手"
+
+[layout]
+chars_per_line = 16
+lines = 1
+words_per_line = 2
+max_seconds = 2.72
+
+[look]
+font_family = "Arial Black"
+font_weight = 800
+case = "upper"
+size = 1.24
+color = "#ffcc12"
+line_height = 1.06
+shadow = true
+outline = "#996e00"
+outline_width = 0.005
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#fff869"
+scale = 1.1
+[words.said]
+color = "#ffcc12"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "rotate"
+seconds = 0.16

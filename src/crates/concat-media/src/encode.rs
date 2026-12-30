@@ -1764,11 +1764,17 @@ impl Encoder {
         // and among them the first that opens. Being linked is not being
         // able: a phone's FFmpeg carries MediaCodec's encoders for every
         // codec, and the chip it runs on has a few of them.
-        let candidates: Vec<(&'static str, ffmpeg::Codec)> = options
+        let mut candidates: Vec<(&'static str, ffmpeg::Codec)> = options
             .codec
             .linked(options.hardware, options.ten_bit)
             .filter_map(|name| encoder::find_by_name(name).map(|codec| (name, codec)))
             .collect();
+        // Some Windows drivers accept tiny frames at open but reject the
+        // first write, and hardware rate control overshoots on thumbnails.
+        // Prefer the linked software codecs for sub-240p 8-bit output.
+        if cfg!(windows) && width.min(height) < 240 && !options.ten_bit {
+            candidates.sort_by_key(|(name, _)| !matches!(*name, "libkvazaar" | "libopenh264"));
+        }
         if candidates.is_empty() {
             return Err(Error::Missing {
                 what: "encoder",

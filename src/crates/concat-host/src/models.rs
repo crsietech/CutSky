@@ -203,7 +203,11 @@ fn sources_for(
         SourcePreference::Upstream => push(upstream.to_owned()),
         SourcePreference::Custom => custom.iter().cloned().for_each(&mut push),
     }
-    push(github);
+    let local_upstream_only =
+        file.starts_with("piper-te-") || file.starts_with("omnivoice-int4-");
+    if !local_upstream_only {
+        push(github);
+    }
     hugging_face.iter().cloned().for_each(&mut push);
     push(upstream.to_owned());
     hf_mirrored.iter().cloned().for_each(&mut push);

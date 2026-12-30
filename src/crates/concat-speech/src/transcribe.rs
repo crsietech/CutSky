@@ -1574,6 +1574,112 @@ fn fast_hears(dirs: &AppDirs, fast_chosen: bool, language: Option<&str>) -> bool
     }
 }
 
+/// Picks the fastest locally installed Whisper model compatible with
+/// `language` (preferring multilingual models unless `language == Some("en")`),
+/// so short reference clips transcribe without loading a heavyweight checkpoint.
+pub(crate) fn fastest_whisper_for(dirs: &AppDirs, language: Option<&str>) -> Option<String> {
+    let allow_en_only = language == Some("en");
+    KNOWN_MODELS
+        .iter()
+        .filter(|model| !model.english_only || allow_en_only)
+        .find(|model| whisper_installed(dirs, model.id))
+        .or_else(|| {
+            KNOWN_MODELS
+                .iter()
+                .find(|model| whisper_installed(dirs, model.id))
+        })
+        .map(|model| model.id.to_owned())
+}
+
+/// Transcribes an in-memory 16 kHz mono reference clip into plain text for
+/// zero-shot voice cloning (`ref_text`), using any downloaded Whisper model.
+/// Returns `Ok(None)` if no speech was heard, or `Err` when no Whisper model
+/// is installed or transcription fails/cancels.
+#[allow(dead_code)]
+pub(crate) fn transcribe_reference_pcm(
+    dirs: &AppDirs,
+    samples_16k: &[f32],
+    language: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<Option<String>, Halt> {
+    if samples_16k.is_empty() {
+        return Ok(None);
+    }
+    let iso_lang = language
+        .filter(|code| LANGUAGES.iter().any(|(known, _)| *known == *code));
+    let id = fastest_whisper_for(dirs, iso_lang).ok_or_else(|| {
+        "OmniVoice voice cloning needs a Transcriber model (download Tiny in Settings > Transcriber) to align the sample voice.".to_owned()
+    })?;
+    cpu_backend()?;
+    let path = model_file(dirs, &id)?;
+    let mut context_params = WhisperContextParameters::default();
+    context_params.use_gpu(false);
+    let context = WhisperContext::new_with_params(&path, context_params)
+        .map_err(|error| format!("could not load {id} for voice alignment: {error}"))?;
+    let mut state = context
+        .create_state()
+        .map_err(|error| format!("could not start voice alignment: {error}"))?;
+    let threads = std::thread::available_parallelism()
+        .map(|count| count.get().saturating_sub(2).clamp(1, 8))
+        .unwrap_or(4);
+    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+    params.set_n_threads(threads as i32);
+    let lang_arg = if !context.is_multilingual() {
+        "en"
+    } else {
+        iso_lang.unwrap_or("auto")
+    };
+    params.set_language(Some(lang_arg));
+    params.set_print_special(false);
+    params.set_print_progress(false);
+    params.set_print_realtime(false);
+    params.set_print_timestamps(false);
+    params.set_token_timestamps(false);
+    params.set_suppress_blank(true);
+    params.set_temperature(0.0);
+    params.set_temperature_inc(0.2);
+    params.set_logprob_thold(LOGPROB_THOLD);
+    params.set_no_speech_thold(NO_SPEECH_THOLD);
+    params.set_entropy_thold(2.4);
+    unsafe {
+        params.set_abort_callback(Some(abort_when_set));
+        params.set_abort_callback_user_data((cancel as *const AtomicBool) as *mut std::ffi::c_void);
+    }
+    if let Err(error) = state.full(params, samples_16k) {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Halt::Cancelled);
+        }
+        return Err(format!("reference voice transcription failed: {error}").into());
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Halt::Cancelled);
+    }
+    let eot = context.token_eot();
+    let mut out = String::new();
+    for segment in state.as_iter() {
+        if made_up(&segment, eot) {
+            continue;
+        }
+        let Ok(raw) = segment.to_str_lossy() else {
+            continue;
+        };
+        let cleaned = unloop(&raw);
+        let text = cleaned.trim();
+        if text.is_empty()
+            || text.starts_with('[') && text.ends_with(']')
+            || text.starts_with('(') && text.ends_with(')')
+        {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(text);
+    }
+    let collapsed: String = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok((!collapsed.is_empty()).then_some(collapsed))
+}
+
 /// Which model will hear a run that asks for `model` in `language`, and
 /// whether its words are timed well enough to cut by: the fast model times
 /// each word to a few hundredths of a second. Whisper times a line well

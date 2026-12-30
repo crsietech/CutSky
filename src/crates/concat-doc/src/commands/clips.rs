@@ -434,19 +434,30 @@ impl Ed<'_> {
             .iter()
             .filter_map(|id| self.d.items.get(*id).cloned().map(|item| (*id, item)))
             .collect();
-        known.sort_by_key(|(id, item)| (std::cmp::Reverse(item.start), *id));
+        known.sort_by_key(|(id, item)| (item.start, *id));
         known.dedup_by_key(|(id, _)| *id);
+        // Move the whole selection by one offset, keeping gaps and audio sync.
+        let Some((_, first)) = known.first() else { return Ok(()); };
+        let end = known.iter().map(|(_, item)| item.start + item.len).max().unwrap();
+        let mut offset = end - first.start;
+        loop {
+            let mut next = offset;
+            for (_, item) in &known {
+                let free = super::place::gap_from(self.d, item.lane, item.start + offset, item.len, &[]);
+                next = next.max(free - item.start);
+            }
+            if next == offset { break; }
+            offset = next;
+        }
         let mut copies = Vec::new();
         for (_, item) in &known {
             let mut copy = self.copy_of(item)?;
             copy.cut_in = None;
             copy.link = None;
-            copy.start =
-                super::place::gap_from(self.d, item.lane, item.start + item.len, item.len, &[]);
+            copy.start = item.start + offset;
             copies.push(self.insert_item(copy)?);
         }
-        self.out.created = copies.last().map(|id| id.any());
-        copies.reverse();
+        self.out.created = copies.first().map(|id| id.any());
         self.out.selection = Some(copies);
         Ok(())
     }

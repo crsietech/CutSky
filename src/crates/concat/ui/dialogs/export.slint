@@ -7,6 +7,7 @@ import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, DialogRow, DialogSection, Field, Progress } from "../primitives/modal.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Switch } from "../inspector/controls.slint";
 import { PaneScroll } from "../workspace/pane.slint";
 import { Fmt } from "../util.slint";
@@ -25,12 +26,37 @@ import { Fmt } from "../util.slint";
 
 export enum ExportPhase { idle, running, done, failed }
 
+/// What gets exported: the whole timeline, the selected clips merged into
+/// one file, or each selected clip written as a file of its own.
+export enum ExportScope { timeline, selected, each }
+
+/// One clip shown in the export sheet's clip selector.
+export struct ExportClipItem {
+    id: string,
+    name: string,
+    /// "0:03 – 0:08"
+    range: string,
+    /// "0:05"
+    duration: string,
+    /// Whether this clip is ticked for export.
+    selected: bool,
+}
+
 export struct ExportData {
     open: bool,
     /// the file name, without folder or extension
     name: string,
     /// the whole path, already shortened for display by whoever owns it
     path: string,
+    /// whether exporting the full timeline, selected clips as one file, or
+    /// each selected clip as its own file
+    scope: ExportScope,
+    /// all exportable clips on the active timeline, in time order
+    clips: [ExportClipItem],
+    /// how many clips in `clips` are currently selected for export
+    selected-count: int,
+    /// preview pattern for multi-clip export filenames, e.g. "MyCut-01-clip.mp4"
+    file-pattern: string,
     /// "1920 x 1080 · 30.00 fps"
     format: string,
     duration: string,
@@ -90,6 +116,8 @@ export struct ExportData {
     /// why it failed, when it did
     message: string,
     done-size: string,
+    /// How many files the finished export wrote (1 for single, N for batch).
+    done-count: int,
     /// The average bitrate the written file came to, in Mbps.
     done-mbps: string,
     /// nothing on the timeline to export
@@ -285,11 +313,136 @@ component DestinationSection inherits DialogSection {
     // The whole path under the field rather than in it, so the part
     // you are editing is never the part that gets truncated away.
     Text {
-        text: root.data.path;
+        text: root.data.scope == ExportScope.each ? root.data.file-pattern : root.data.path;
         color: Theme.fg-dim;
         font-family: Theme.font-technical;
         font-size: Theme.fs-sm;
         overflow: elide;
+    }
+}
+
+component RangeSection inherits DialogSection {
+    in property <ExportData> data;
+
+    callback scope-changed(index: int);
+    callback clip-toggled(id: string);
+    callback select-all();
+    callback clear();
+
+    title: I18n.t("export.range");
+
+    SegmentedControl {
+        current: root.data.scope == ExportScope.timeline ? 0
+            : root.data.scope == ExportScope.selected ? 1 : 2;
+        options: [
+            I18n.t("export.scopeTimeline"),
+            I18n.t("export.scopeSelected"),
+            I18n.t("export.scopeEach"),
+        ];
+        changed(index) => { root.scope-changed(index); }
+    }
+
+    if root.data.scope != ExportScope.timeline: VerticalLayout {
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.data.clips.length == 0
+                    ? I18n.t("export.nothingTimelineExport")
+                    : I18n.t2("export.selectedClipsOf", "\{root.data.selected-count}", "\{root.data.clips.length}");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if root.data.clips.length > 0: Button {
+                label: I18n.t("export.selectAll");
+                ghost: true;
+                clicked => { root.select-all(); }
+            }
+
+            if root.data.clips.length > 0: Button {
+                label: I18n.t("export.selectNone");
+                ghost: true;
+                enabled: root.data.selected-count > 0;
+                clicked => { root.clear(); }
+            }
+        }
+
+        if root.data.clips.length > 0: Rectangle {
+            border-radius: Theme.r;
+            background: Theme.line;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 1px;
+
+                for clip in root.data.clips: Rectangle {
+                    height: 36px;
+                    background: row-touch.has-hover ? Theme.field-hover : Theme.raised;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 4px;
+                                background: clip.selected ? Theme.accent : Theme.field;
+                                border-width: clip.selected ? 0px : 1px;
+                                border-color: Theme.line-strong;
+
+                                if clip.selected: Icon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    glyph: Glyph.check;
+                                    size: 11px;
+                                    tint: Theme.on-accent;
+                                }
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: clip.name;
+                            color: clip.selected ? Theme.fg : Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: clip.range;
+                            color: Theme.fg-dim;
+                            font-family: Theme.font-technical;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            text: clip.duration;
+                            color: clip.selected ? Theme.fg-muted : Theme.fg-dim;
+                            font-family: Theme.font-technical;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    row-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.clip-toggled(clip.id); }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -524,7 +677,9 @@ component ExportFooter inherits VerticalLayout {
         }
 
         Text {
-            text: I18n.t2("export.exportedAt", "\{root.data.done-size}", "\{root.data.done-mbps}");
+            text: root.data.done-count > 1
+                ? I18n.t2("export.exportedMultiple", "\{root.data.done-count}", "\{root.data.done-size}")
+                : I18n.t2("export.exportedAt", "\{root.data.done-size}", "\{root.data.done-mbps}");
             color: Theme.green;
             font-size: Theme.fs;
             font-weight: Theme.weight-title;
@@ -557,8 +712,13 @@ component ExportFooter inherits VerticalLayout {
             large: true;
             min-width: root.narrow ? 0px : 320px;
             glyph: Glyph.export;
-            label: root.data.empty ? I18n.t("export.nothingToExport")
-                : I18n.t("export.exportEstimate") + root.data.size-chosen;
+            label: root.data.empty
+                ? (root.data.scope == ExportScope.timeline
+                    ? I18n.t("export.nothingToExport")
+                    : I18n.t("export.noClipsSelected"))
+                : root.data.scope == ExportScope.each
+                    ? I18n.t2("export.exportClipsEstimate", "\{root.data.selected-count}", "\{root.data.size-chosen}")
+                    : I18n.t("export.exportEstimate") + root.data.size-chosen;
             enabled: !root.data.empty && root.data.name != "";
             clicked => { root.begin(); }
         }
@@ -599,6 +759,10 @@ export component ExportDialog inherits Rectangle {
     callback closed();
     callback name-edited(name: string);
     callback browse();
+    callback scope-changed(index: int);
+    callback clip-toggled(id: string);
+    callback clips-select-all();
+    callback clips-clear();
     callback rate-changed(index: int);
     callback codec-changed(index: int);
     callback ten-bit-changed(on: bool);
@@ -726,6 +890,13 @@ export component ExportDialog inherits Rectangle {
 
                     if root.running || root.columns == 1: VerticalLayout {
                         SummarySection { first: true; data: root.data; }
+                        if !root.running: RangeSection {
+                            data: root.data;
+                            scope-changed(index) => { root.scope-changed(index); }
+                            clip-toggled(id) => { root.clip-toggled(id); }
+                            select-all => { root.clips-select-all(); }
+                            clear => { root.clips-clear(); }
+                        }
                         if !root.running: DestinationSection {
                             data: root.data;
                             name-edited(name) => { root.name-edited(name); }
@@ -759,10 +930,12 @@ export component ExportDialog inherits Rectangle {
                                 seek(seconds) => { root.seek(seconds); }
                             }
                             SummarySection { data: root.data; }
-                            DestinationSection {
+                            RangeSection {
                                 data: root.data;
-                                name-edited(name) => { root.name-edited(name); }
-                                browse => { root.browse(); }
+                                scope-changed(index) => { root.scope-changed(index); }
+                                clip-toggled(id) => { root.clip-toggled(id); }
+                                select-all => { root.clips-select-all(); }
+                                clear => { root.clips-clear(); }
                             }
                         }
 
@@ -778,11 +951,16 @@ export component ExportDialog inherits Rectangle {
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }
                             }
+                            DestinationSection {
+                                data: root.data;
+                                name-edited(name) => { root.name-edited(name); }
+                                browse => { root.browse(); }
+                            }
                         }
                     }
 
                     // Three columns: the picture and what it is; how it is
-                    // written; where it goes.
+                    // written; which clips and where they go.
                     if !root.running && root.columns == 3: HorizontalLayout {
                         spacing: 12px;
 
@@ -818,8 +996,15 @@ export component ExportDialog inherits Rectangle {
                         VerticalLayout {
                             alignment: start;
                             horizontal-stretch: 1;
-                            DestinationSection {
+                            RangeSection {
                                 first: true;
+                                data: root.data;
+                                scope-changed(index) => { root.scope-changed(index); }
+                                clip-toggled(id) => { root.clip-toggled(id); }
+                                select-all => { root.clips-select-all(); }
+                                clear => { root.clips-clear(); }
+                            }
+                            DestinationSection {
                                 data: root.data;
                                 name-edited(name) => { root.name-edited(name); }
                                 browse => { root.browse(); }

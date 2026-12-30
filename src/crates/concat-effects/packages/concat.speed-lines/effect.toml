@@ -1,0 +1,32 @@
+format = 2
+
+[effect]
+id = "concat.speed-lines"
+name = "Speed Lines"
+version = 2
+kind = "effect"
+category = "Stylize"
+order = 52
+intensity = "strength"
+aliases = ["speed-lines", "anime-lines"]
+description = "Radial anime-style action speed lines around the edges driven by clip time."
+
+[[param]]
+key = "strength"
+label = "Strength"
+min = 0
+max = 100
+default = 55
+step = 1
+unit = "%"
+
+[[param]]
+key = "density"
+label = "Density"
+min = 12
+max = 80
+default = 36
+step = 1
+
+[wgsl]
+entry = "effect.wgsl"

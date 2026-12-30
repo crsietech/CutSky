@@ -1,0 +1,47 @@
+format = 1
+
+[caption]
+id = "concat.tiktok-bold"
+name_key = "captionStyle.tiktokBold"
+[caption.names]
+en = "TikTok Bold"
+
+[caption.samples]
+en = "Wait until\nthe end"
+fr = "Attends jusqu’à\nla fin"
+ja = "最後まで\n見てね"
+ur = "آخر تک\nانتظار کریں"
+"zh-Hans" = "一定要\n看到最后"
+
+[layout]
+chars_per_line = 22
+lines = 1
+words_per_line = 3
+max_seconds = 2.2
+
+[look]
+font_family = "Montserrat"
+font_weight = 900
+size = 1.18
+color = "#ffffff"
+case = "upper"
+outline = "#000000"
+outline_width = 0.008
+shadow = true
+
+[words.spoken]
+color = "#25f4ee"
+scale = 1.16
+
+[words.keyword]
+color = "#fe2c55"
+
+[motion]
+kind = "elastic"
+seconds = 0.2
+intensity = 1.05
+easing = "spring"
+
+[variety]
+spoken_colors = ["#25f4ee", "#fe2c55"]
+order = "sequence"

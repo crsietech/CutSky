@@ -1275,6 +1275,40 @@ fn duplicate_lays_a_copy_after_with_new_ids() {
 }
 
 #[test]
+fn duplicate_preserves_order_and_spacing_even_with_a_blocker() {
+    let mut h = project();
+    let media = add_media(&mut h, video("source", 2.0));
+    let first = clip_at(&mut h, media, 0.0);
+    let second = clip_at(&mut h, media, 3.0);
+    let _blocker = clip_at(&mut h, media, 6.0);
+    let copies = exec(&mut h, Command::DuplicateClips {
+        items: vec![second, first, first],
+    }).selection.unwrap();
+    assert_eq!(copies.len(), 2);
+    assert_eq!(item(&h, copies[0]).start, secs(8.0));
+    assert_eq!(item(&h, copies[1]).start, secs(11.0));
+}
+
+#[test]
+fn compound_replacement_is_atomic_and_selects_the_render() {
+    let mut h = project();
+    let media = add_media(&mut h, video("source", 2.0));
+    let first = clip_at(&mut h, media, 1.0);
+    let second = clip_at(&mut h, media, 3.0);
+    let lane = item(&h, first).lane;
+    let render = add_media(&mut h, video("compound", 4.0));
+    let applied = exec(&mut h, Command::Batch { commands: vec![
+        Command::RemoveClips { items: vec![first, second], ripple: false },
+        Command::AddClip { media: render, lane, start: secs(1.0), ripple: false },
+    ]});
+    let id: ItemId = created(&applied);
+    assert_eq!(item(&h, id).start, secs(1.0));
+    assert_eq!(end(&item(&h, id)), secs(5.0));
+    assert!(h.current().tables().items.get(first).is_none());
+    assert!(h.current().tables().items.get(second).is_none());
+}
+
+#[test]
 fn remove_with_ripple_closes_only_its_lane() {
     let mut h = project();
     let a = add_media(&mut h, video("a", 2.0));

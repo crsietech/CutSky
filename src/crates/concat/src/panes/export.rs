@@ -37,7 +37,8 @@ use crate::i18n::{self, t, tf};
 use crate::panes::Msg;
 use crate::platform;
 use crate::studio::{AUDIO_BPS, EXPORT_CRF, EXPORT_SHORT_SIDES, RATES, Studio, home_folder};
-use crate::ui::{ExportData, ExportPhase};
+use crate::ui::{ExportClipItem, ExportData, ExportPhase, ExportScope};
+use concat_doc::model::{Item, ItemId};
 use slint::{ModelRc, SharedString, VecModel};
 
 /// Everything that can happen to the export sheet.
@@ -45,9 +46,19 @@ use slint::{ModelRc, SharedString, VecModel};
 pub enum ExportMsg {
     /// The sheet is asked for: the menu, the tray button or ⌘E.
     Open,
+    /// Open the sheet focused on the timeline's current selection — either
+    /// combined into one file or each clip as its own file.
+    Compound,
+    OpenSelection {
+        separate: bool,
+    },
     /// The sheet is dismissed.
     Close,
     NameEdited(String),
+    ScopeChanged(i32),
+    ClipToggled(String),
+    ClipsSelectAll,
+    ClipsClear,
     RateChanged(i32),
     CodecChanged(i32),
     TenBitChanged(bool),
@@ -76,13 +87,23 @@ pub enum ExportMsg {
     },
     /// The render's worker is done: the file written, or why not.
     Finished(Result<String, Halt>),
+    /// A multi-clip batch export finished writing all clips.
+    BatchFinished {
+        last: String,
+        count: usize,
+        bytes: u64,
+    },
 }
 
 /// The export sheet's state.
 pub struct ExportPane {
     pub open: bool,
+    pub compounding: bool,
     pub name: String,
     pub folder: String,
+    pub scope: ExportScope,
+    /// Timeline item ids currently ticked for selection / multi-clip export.
+    pub selected_clips: Vec<String>,
     pub resolution: usize,
     pub rate: usize,
     /// The bitrate is the typed one, not the recommended one for the
@@ -104,6 +125,10 @@ pub struct ExportPane {
     /// How big the finished file came out, read off the disk: what the
     /// sheet says was written, never its own estimate.
     written_bytes: u64,
+    /// How many files the finished export wrote (1 for single, N for batch).
+    written_count: usize,
+    /// Duration (seconds) of the last export, for computing `done_mbps`.
+    exported_duration: f32,
     /// How richly the footage on the timeline was recorded, as the bits
     /// H.264 would give each pixel of a frame to match it: the most of any
     /// one file. Read as the sheet opens; nothing when none can be read.
@@ -116,8 +141,11 @@ impl Default for ExportPane {
     fn default() -> Self {
         Self {
             open: false,
+            compounding: false,
             name: "Untitled".into(),
             folder: home_folder("Movies"),
+            scope: ExportScope::Timeline,
+            selected_clips: Vec::new(),
             resolution: 2,
             rate: 0,
             custom: false,
@@ -131,6 +159,8 @@ impl Default for ExportPane {
             message: String::new(),
             written: String::new(),
             written_bytes: 0,
+            written_count: 0,
+            exported_duration: 0.0,
             footage_bpp: None,
             started_at: None,
         }
@@ -144,21 +174,75 @@ impl ExportPane {
     /// pane must not read.
     pub fn update(&mut self, msg: ExportMsg, studio: &mut Studio) {
         match msg {
+            ExportMsg::Compound => {
+                if self.phase == ExportPhase::Running { return; }
+                let Some(session) = studio.session.as_ref() else { return; };
+                let folder = std::path::Path::new(session.path()).join("Compounds");
+                let picked: Vec<_> = exportable_clips(studio).into_iter()
+                    .filter(|(id, _)| studio.selection.contains(&id.to_string())).collect();
+                if picked.len() < 2
+                    || picked.iter().any(|(_, item)| studio.lane_locked(item.lane)) {
+                    studio.notify("Select at least two unlocked video, audio, image, text or shape clips.", true);
+                    return;
+                }
+                if let Err(error) = std::fs::create_dir_all(&folder) {
+                    studio.notify(&format!("Could not create compound folder: {error}"), true);
+                    return;
+                }
+                let mut job = Self::default();
+                job.open_sheet(studio, ExportScope::Selected);
+                let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+                job.name = format!("Compound-{stamp}");
+                job.folder = folder.to_string_lossy().into_owned();
+                job.begin(studio, false, true);
+                if job.phase == ExportPhase::Running {
+                    self.compounding = true;
+                    self.phase = ExportPhase::Running;
+                    self.progress = 0.0;
+                    self.stage = "Combining clips…".into();
+                    self.open = false;
+                    studio.notify("Combining clips in the background…", false);
+                } else {
+                    studio.notify(&format!("Could not combine clips. {}", job.message), true);
+                }
+            }
+            ExportMsg::Open | ExportMsg::OpenSelection { .. } if self.compounding => {
+                studio.notify("Wait for the compound clip to finish.", false);
+            }
             ExportMsg::Open => {
-                self.open = true;
-                self.phase = ExportPhase::Idle;
-                self.message.clear();
-                // The timeline's own size: the one rung that can be picked;
-                // and its own rate, first on the rate list. Destination
-                // folder is set when the project opens (#750 / #836): the
-                // project folder, or a Browse pick remembered for it.
-                self.resolution = Self::own_rung(studio);
-                self.rate = 0;
-                self.footage_bpp = footage_bpp(studio);
-                self.follow_canvas(studio);
+                self.open_sheet(studio, ExportScope::Timeline);
+            }
+            ExportMsg::OpenSelection { separate } => {
+                let scope = if separate {
+                    ExportScope::Each
+                } else {
+                    ExportScope::Selected
+                };
+                self.open_sheet(studio, scope);
             }
             ExportMsg::Close => self.open = false,
             ExportMsg::NameEdited(name) => self.name = name,
+            ExportMsg::ScopeChanged(index) => {
+                self.scope = match index {
+                    1 => ExportScope::Selected,
+                    2 => ExportScope::Each,
+                    _ => ExportScope::Timeline,
+                };
+            }
+            ExportMsg::ClipToggled(id) => {
+                if let Some(pos) = self.selected_clips.iter().position(|held| held == &id) {
+                    self.selected_clips.remove(pos);
+                } else {
+                    self.selected_clips.push(id);
+                }
+            }
+            ExportMsg::ClipsSelectAll => {
+                self.selected_clips = exportable_clips(studio)
+                    .into_iter()
+                    .map(|(id, _)| id.to_string())
+                    .collect();
+            }
+            ExportMsg::ClipsClear => self.selected_clips.clear(),
             ExportMsg::RateChanged(index) => {
                 self.rate = (index.max(0) as usize).min(Self::rates(studio).len() - 1);
             }
@@ -187,6 +271,28 @@ impl ExportPane {
             ExportMsg::Browse => {
                 let title = i18n::t("export.exportTo");
                 let current = self.folder.clone();
+                #[cfg(target_os = "windows")]
+                if self.scope != ExportScope::Each {
+                    let ext = self.codec(studio).container().to_string();
+                    let stem = export_stem(&self.name, &ext);
+                    let suggested = format!("{}.{}", file_name(stem).as_deref().unwrap_or("Export"), ext);
+                    crate::host::after_dialog(
+                        move || {
+                            let path = platform::save_file(
+                                &title, std::path::Path::new(&current), &suggested,
+                                (&ext.to_ascii_uppercase(), &[ext.as_str()]),
+                            )?;
+                            let folder = path.parent()?.to_string_lossy().into_owned();
+                            let name = path.file_name()?.to_string_lossy();
+                            Some((folder, export_stem(&name, &ext).to_owned()))
+                        },
+                        |studio, _, _, (folder, name)| {
+                            studio.handle(Msg::Export(ExportMsg::NameEdited(name)));
+                            studio.handle(Msg::Export(ExportMsg::FolderChosen(folder)));
+                        },
+                    );
+                    return;
+                }
                 crate::host::after_dialog(
                     move || platform::pick_folder(&title, &current),
                     |studio, _, _, folder| {
@@ -217,7 +323,7 @@ impl ExportPane {
                 }
             }
             ExportMsg::Start => self.start(studio),
-            ExportMsg::Overwrite => self.begin(studio, true),
+            ExportMsg::Overwrite => self.begin(studio, true, false),
             ExportMsg::Cancel => {
                 studio.host.exporter.cancel();
                 self.phase = ExportPhase::Idle;
@@ -235,12 +341,31 @@ impl ExportPane {
                     self.stage = stage;
                 }
             }
+            ExportMsg::Finished(result) if self.compounding => {
+                self.compounding = false;
+                self.phase = ExportPhase::Idle;
+                self.progress = 0.0;
+                match result {
+                    Ok(_) => {}
+                    Err(Halt::Cancelled) => studio.notify("Combine cancelled.", false),
+                    Err(Halt::Failed(error)) => studio.notify(&format!("Could not combine clips. {error}"), true),
+                }
+            }
             ExportMsg::Finished(Ok(written)) => {
                 self.phase = ExportPhase::Done;
                 self.progress = 1.0;
+                self.written_count = 1;
                 self.written_bytes = std::fs::metadata(&written).map_or(0, |meta| meta.len());
                 self.written = written;
                 studio.notify(&t("export.exportFinished"), false);
+            }
+            ExportMsg::BatchFinished { last, count, bytes } => {
+                self.phase = ExportPhase::Done;
+                self.progress = 1.0;
+                self.written_count = count;
+                self.written_bytes = bytes;
+                self.written = last;
+                studio.notify(&tf("export.exportFinishedMultiple", &[&count]), false);
             }
             // Cancelled: nothing to say. Asked for through the sheet, it
             // already went back to idle; stopped any other way, it does
@@ -385,7 +510,68 @@ impl ExportPane {
     /// calm to need it, so this is the most it should come to, about.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
         let video = self.target_kbps(studio) as f32 * 1000.0;
-        (video + AUDIO_BPS) * studio.duration().max(1.0) / 8.0
+        (video + AUDIO_BPS) * self.duration_secs(studio).max(1.0) / 8.0
+    }
+
+    /// Opens the export sheet in `scope`, seeding the clip checklist with
+    /// the timeline's current selection (or keeping none if nothing valid
+    /// is selected).
+    fn open_sheet(&mut self, studio: &Studio, scope: ExportScope) {
+        self.open = true;
+        self.phase = ExportPhase::Idle;
+        self.message.clear();
+        self.scope = scope;
+        self.written_count = 0;
+        let available: std::collections::HashSet<String> = exportable_clips(studio)
+            .into_iter()
+            .map(|(id, _)| id.to_string())
+            .collect();
+        self.selected_clips = studio
+            .selection
+            .iter()
+            .filter(|id| available.contains(*id))
+            .cloned()
+            .collect();
+        // The timeline's own size: the one rung that can be picked; and its
+        // own rate, first on the rate list. Destination folder is set when
+        // the project opens (#750 / #836): the project folder, or a Browse
+        // pick remembered for it.
+        self.resolution = Self::own_rung(studio);
+        self.rate = 0;
+        self.footage_bpp = footage_bpp(studio);
+        self.follow_canvas(studio);
+    }
+
+    /// The checked exportable clips in timeline order.
+    fn picked_clips<'a>(&self, studio: &'a Studio) -> Vec<(ItemId, &'a Item)> {
+        exportable_clips(studio)
+            .into_iter()
+            .filter(|(id, _)| self.selected_clips.iter().any(|held| held == &id.to_string()))
+            .collect()
+    }
+
+    /// Duration in seconds covered by the current export scope.
+    pub fn duration_secs(&self, studio: &Studio) -> f32 {
+        match self.scope {
+            ExportScope::Timeline => studio.duration().max(0.0),
+            ExportScope::Selected => {
+                let picked = self.picked_clips(studio);
+                let Some(start) = picked.iter().map(|(_, item)| doc_view::start_s(item)).reduce(f64::min) else {
+                    return 0.0;
+                };
+                let end = picked
+                    .iter()
+                    .map(|(_, item)| doc_view::end_s(item))
+                    .reduce(f64::max)
+                    .unwrap_or(start);
+                (end - start).max(0.0) as f32
+            }
+            ExportScope::Each => self
+                .picked_clips(studio)
+                .into_iter()
+                .map(|(_, item)| doc_view::len_s(item) as f32)
+                .sum(),
+        }
     }
 
     /// The codec a sheet opens on follows the canvas (#456): a timeline
@@ -455,33 +641,57 @@ impl ExportPane {
     /// Starts the render on a worker, once the name is a file's and no
     /// file is already there; its reports come back as messages.
     fn start(&mut self, studio: &mut Studio) {
-        self.begin(studio, false);
+        self.begin(studio, false, false);
     }
 
     /// [`ExportPane::start`], with `overwrite` saying the person has
     /// answered the sheet that asked about the file already there.
-    fn begin(&mut self, studio: &mut Studio, overwrite: bool) {
+    fn begin(&mut self, studio: &mut Studio, overwrite: bool, compound: bool) {
         if studio.session.is_none() {
-            return;
-        }
-        if doc_view::items(studio.committed()).is_empty() {
-            self.phase = ExportPhase::Failed;
-            self.message = t("export.nothingTimelineExport");
             return;
         }
         // The name is a file's, or the sheet says what is wrong with it: an
         // empty one wrote a hidden `.mp4`, and a slash made folders (audit
         // 2026-10-09, finding 7).
-        let Some(name) = file_name(&self.name) else {
+        let Some(name) = file_name(export_stem(&self.name, self.codec(studio).container())) else {
             self.phase = ExportPhase::Failed;
             self.message = t("export.nameNeedsToBeAFileName");
             return;
         };
-        let output = format!(
-            "{}/{name}.{}",
-            self.folder.trim_end_matches('/'),
-            self.codec(studio).container()
-        );
+        let container = self.codec(studio).container();
+        if self.scope == ExportScope::Each {
+            let folder = self.folder.trim_end_matches('/').to_owned();
+            self.begin_each(studio, &name, &folder, container, overwrite);
+            return;
+        }
+        let folder = self.folder.trim_end_matches('/');
+
+        let only_ids: Vec<String> = match self.scope {
+            ExportScope::Timeline => {
+                if doc_view::items(studio.committed()).is_empty() {
+                    self.phase = ExportPhase::Failed;
+                    self.message = t("export.nothingTimelineExport");
+                    return;
+                }
+                Vec::new()
+            }
+            ExportScope::Selected => {
+                let picked: Vec<String> = self
+                    .picked_clips(studio)
+                    .into_iter()
+                    .map(|(id, _)| id.to_string())
+                    .collect();
+                if picked.is_empty() {
+                    self.phase = ExportPhase::Failed;
+                    self.message = t("export.noClipsSelected");
+                    return;
+                }
+                picked
+            }
+            ExportScope::Each => unreachable!(),
+        };
+
+        let output = format!("{folder}/{name}.{container}");
         // A file already there is replaced once the person has said so:
         // the confirmation sheet asks, and its answer comes back as
         // `Overwrite`. Nothing is written until then; the engine renders
@@ -515,15 +725,6 @@ impl ExportPane {
             color_range: ColorRange::Limited,
             hdr: self.hdr(studio),
         };
-        // What the export's thread needs, taken here and nothing more: a
-        // copy of the edit, its folder, the frame and the rate, and the
-        // handles on the painter and the monitor. Everything that takes
-        // time is done on that thread - the titles painted, which waits
-        // on the fonts a preview worker holds for the whole of its batch;
-        // the edit flattened; the preview's decoders closed; the GPU
-        // chosen - and the window goes on answering: hundreds of captions
-        // are seconds of painting on a phone, and Android closes an app
-        // whose window does not answer a touch for five.
         let project = session.document();
         let project_dir = std::path::PathBuf::from(session.path());
         let (width, height) = self.size(studio);
@@ -537,8 +738,11 @@ impl ExportPane {
         self.stage = t("export.preparing");
         self.message.clear();
         self.written.clear();
+        self.written_count = 0;
+        self.exported_duration = self.duration_secs(studio);
         self.started_at = Some(std::time::Instant::now());
 
+        let replace = compound.then(|| (crate::host::project_epoch(), studio.revision, project_dir.clone(), only_ids.clone()));
         spawn_export(
             move || {
                 let job = job;
@@ -550,25 +754,11 @@ impl ExportPane {
                     } else {
                         0.0
                     };
-                    let stage = match progress.stage {
-                        "rendering" => t("export.renderingVideo"),
-                        concat_export::RENDERING_IN_SOFTWARE => t("export.renderingInSoftware"),
-                        "mixing audio" => t("export.mixingAudio"),
-                        "muxing" => t("export.finalisingFile"),
-                        other => other.to_owned(),
-                    };
+                    let stage = stage_label(progress.stage);
                     on_ui(move |studio, _, _| {
                         studio.handle(Msg::Export(ExportMsg::Progress { fraction, stage }));
                     });
                 };
-                // In a process of its own, on a device of its own, where
-                // the machine can start one: a driver, decoder or encoder
-                // that crashes there costs the export, and never the
-                // editor (#868, #824); a crash in the driver costs one
-                // try, drawn again on the CPU (#762). The
-                // titles are painted there too. Where no helper starts - a
-                // sandbox that forbids it - or when CONCAT_EXPORT_IN_PROCESS
-                // is set, the export runs here.
                 if std::env::var_os("CONCAT_EXPORT_IN_PROCESS").is_none()
                     && let Ok(program) = std::env::current_exe()
                 {
@@ -580,10 +770,8 @@ impl ExportPane {
                         height,
                         num,
                         den,
-                    );
-                    // The monitor's idle decoders let go first, as below:
-                    // the chip has few decoder sessions, and the helper's
-                    // own decoders need them.
+                    )
+                    .with_only(only_ids.clone());
                     concat_host::scheduler()
                         .pool()
                         .close_idle(std::time::Duration::ZERO);
@@ -593,24 +781,25 @@ impl ExportPane {
                         return result;
                     }
                 }
-                // At the export's own frame, not the project's: a 4K export
-                // of an HD edit was its captions painted at HD and scaled
-                // up, soft. The API's export paints them so too.
                 let Some(titles) = titles.clips_unless(&project, width, height, cancel) else {
                     return Err(Halt::Cancelled);
                 };
-                let titles = titles.into_iter().map(|title| title.clip).collect();
-                let mut request = export::request_for(&project, &project_dir, &spec, titles);
+                let mut request = if only_ids.is_empty() {
+                    let titles = titles.into_iter().map(|title| title.clip).collect();
+                    export::request_for(&project, &project_dir, &spec, titles)
+                } else {
+                    let parsed: Vec<ItemId> =
+                        only_ids.iter().filter_map(|id| id.parse().ok()).collect();
+                    let titles = titles
+                        .into_iter()
+                        .map(|title| (title.clip_id, title.clip))
+                        .collect();
+                    export::request_for_selection(&project, &project_dir, &spec, titles, &parsed)
+                };
                 request.width = width;
                 request.height = height;
                 request.rate_num = num;
                 request.rate_den = den;
-                // The monitor's readers that sit idle are closed now rather
-                // than ten seconds on by the sweep: on a phone up to three of
-                // them hold MediaCodec decoder sessions, which the chip has
-                // few of and its encoder and the export's own decoders need.
-                // A reader comes back on the next frame the monitor asks of
-                // it; the cached frames stay.
                 let closed = concat_host::scheduler()
                     .pool()
                     .close_idle(std::time::Duration::ZERO);
@@ -620,18 +809,213 @@ impl ExportPane {
                 if stopped() {
                     return Err(Halt::Cancelled);
                 }
-                // The export draws on the window's device - a sibling of the
-                // monitor's compositor - not on a second device opened
-                // through the drivers for the export alone, which on Windows
-                // laptops with NVIDIA chips took the whole app down at the
-                // first frame with nothing in the log (issue #202). Not on
-                // Vulkan, whose queue the window submits to from its own
-                // thread (#324); see `Monitor::off_thread`. None there or
-                // without a GPU, and the render then opens what it can.
                 let compositor = monitor.off_thread();
                 export::run_on(&request, compositor, cancel, &mut report)
             },
-            |studio, _, _, result| studio.handle(Msg::Export(ExportMsg::Finished(result))),
+            move |studio, _, _, result| {
+                if replace.as_ref().is_some_and(|(epoch, ..)| *epoch != crate::host::project_epoch()) {
+                    return;
+                }
+                let output = result.as_ref().ok().cloned();
+                studio.handle(Msg::Export(ExportMsg::Finished(result)));
+                if let (Some((_, revision, folder, ids)), Some(path)) = (replace, output) {
+                    studio.finish_compound(revision, &folder, &ids, &path);
+                }
+            },
+        );
+    }
+
+    /// Starts a multi-clip batch export, writing each checked clip as its
+    /// own file sequentially on the export worker thread.
+    fn begin_each(
+        &mut self,
+        studio: &mut Studio,
+        base_name: &str,
+        folder: &str,
+        container: &str,
+        overwrite: bool,
+    ) {
+        let picked = self.picked_clips(studio);
+        if picked.is_empty() {
+            self.phase = ExportPhase::Failed;
+            self.message = t("export.noClipsSelected");
+            return;
+        }
+        let total = picked.len();
+        let targets: Vec<(String, String, String)> = picked
+            .iter()
+            .enumerate()
+            .map(|(index, (id, item))| {
+                let stem = clip_file_stem(base_name, index, total, &item.name);
+                let path = format!("{folder}/{stem}.{container}");
+                (id.to_string(), item.name.clone(), path)
+            })
+            .collect();
+
+        if !overwrite {
+            let existing: Vec<&String> = targets
+                .iter()
+                .map(|(_, _, path)| path)
+                .filter(|path| std::path::Path::new(path.as_str()).exists())
+                .collect();
+            if !existing.is_empty() {
+                studio.confirm = if existing.len() == 1 {
+                    Some(crate::studio::Confirm::ReplaceExport {
+                        path: existing[0].clone(),
+                    })
+                } else {
+                    Some(crate::studio::Confirm::ReplaceExports {
+                        count: existing.len(),
+                        first: existing[0].clone(),
+                    })
+                };
+                return;
+            }
+        }
+
+        let job = match studio.host.exporter.begin() {
+            Ok(job) => job,
+            Err(error) => {
+                self.phase = ExportPhase::Failed;
+                self.message = error;
+                return;
+            }
+        };
+        let Some(session) = studio.session.as_ref() else {
+            return;
+        };
+        let base_spec = ExportSpec {
+            output: String::new(),
+            crf: EXPORT_CRF,
+            preset: "veryfast".into(),
+            codec: self.codec(studio),
+            ten_bit: self.deep(studio),
+            rate_mode: concat_media::RateMode::Average,
+            bitrate_kbps: self.target_kbps(studio),
+            color_range: ColorRange::Limited,
+            hdr: self.hdr(studio),
+        };
+        let project = session.document();
+        let project_dir = std::path::PathBuf::from(session.path());
+        let (width, height) = self.size(studio);
+        let (num, den) = self.rate(studio);
+        let titles = std::sync::Arc::clone(&studio.host.titles);
+        let monitor = studio.host.monitor.clone();
+
+        studio.pause();
+        self.phase = ExportPhase::Running;
+        self.progress = 0.0;
+        self.stage = t("export.preparing");
+        self.message.clear();
+        self.written.clear();
+        self.written_count = 0;
+        self.exported_duration = self.duration_secs(studio);
+        self.started_at = Some(std::time::Instant::now());
+
+        spawn_export(
+            move || -> Result<(String, usize, u64), Halt> {
+                let job = job;
+                let cancel = job.cancel_flag();
+                let stopped = || cancel.load(std::sync::atomic::Ordering::Relaxed);
+                concat_host::scheduler()
+                    .pool()
+                    .close_idle(std::time::Duration::ZERO);
+                let total = targets.len();
+                let mut total_bytes = 0u64;
+                let mut last_written = String::new();
+                let mut cached_titles: Option<Vec<(ItemId, concat_export::ExportClip)>> = None;
+                let use_apart = std::env::var_os("CONCAT_EXPORT_IN_PROCESS").is_none();
+                let program = use_apart.then(std::env::current_exe).and_then(Result::ok);
+
+                for (index, (id, _name, output)) in targets.into_iter().enumerate() {
+                    if stopped() {
+                        return Err(Halt::Cancelled);
+                    }
+                    let mut spec = base_spec.clone();
+                    spec.output = output.clone();
+                    let mut report = |progress: export::Progress| {
+                        let local = if progress.total > 0 {
+                            progress.frame as f32 / progress.total as f32
+                        } else {
+                            0.0
+                        };
+                        let fraction = (index as f32 + local) / total as f32;
+                        let step = stage_label(progress.stage);
+                        let stage = tf(
+                            "export.renderingClipOf",
+                            &[&(index + 1), &total, &step],
+                        );
+                        on_ui(move |studio, _, _| {
+                            studio.handle(Msg::Export(ExportMsg::Progress { fraction, stage }));
+                        });
+                    };
+
+                    let apart_result = program.as_ref().and_then(|program| {
+                        let apart = concat_host::export_apart::Order::new(
+                            &project,
+                            project_dir.clone(),
+                            &spec,
+                            width,
+                            height,
+                            num,
+                            den,
+                        )
+                        .with_only(vec![id.clone()]);
+                        concat_host::export_apart::run(program, &apart, cancel, &mut report)
+                    });
+
+                    let result = match apart_result {
+                        Some(res) => res,
+                        None => {
+                            let titles_vec = match &cached_titles {
+                                Some(list) => list.clone(),
+                                None => {
+                                    let Some(painted) =
+                                        titles.clips_unless(&project, width, height, cancel)
+                                    else {
+                                        return Err(Halt::Cancelled);
+                                    };
+                                    let list: Vec<(ItemId, concat_export::ExportClip)> = painted
+                                        .into_iter()
+                                        .map(|title| (title.clip_id, title.clip))
+                                        .collect();
+                                    cached_titles = Some(list.clone());
+                                    list
+                                }
+                            };
+                            let Ok(item_id) = id.parse::<ItemId>() else {
+                                continue;
+                            };
+                            let mut request = export::request_for_selection(
+                                &project,
+                                &project_dir,
+                                &spec,
+                                titles_vec,
+                                &[item_id],
+                            );
+                            request.width = width;
+                            request.height = height;
+                            request.rate_num = num;
+                            request.rate_den = den;
+                            let compositor = monitor.off_thread();
+                            export::run_on(&request, compositor, cancel, &mut report)
+                        }
+                    };
+
+                    let written = result?;
+                    total_bytes += std::fs::metadata(&written).map_or(0, |meta| meta.len());
+                    last_written = written;
+                }
+                Ok((last_written, total, total_bytes))
+            },
+            |studio, _, _, result| match result {
+                Ok((last, count, bytes)) => studio.handle(Msg::Export(ExportMsg::BatchFinished {
+                    last,
+                    count,
+                    bytes,
+                })),
+                Err(halt) => studio.handle(Msg::Export(ExportMsg::Finished(Err(halt)))),
+            },
         );
     }
 
@@ -641,29 +1025,84 @@ impl ExportPane {
         let (num, den) = self.rate(studio);
         let rate = num as f32 / den as f32;
         let placed = doc_view::items(studio.doc());
-        let clips = placed.len();
-        let titles = placed
-            .iter()
-            .filter(|(_, item)| doc_view::title(item).is_some())
-            .count();
+        let exportable = exportable_clips(studio);
+        let picked = self.picked_clips(studio);
+        let (clips, titles) = match self.scope {
+            ExportScope::Timeline => (
+                placed.len(),
+                placed
+                    .iter()
+                    .filter(|(_, item)| doc_view::title(item).is_some())
+                    .count(),
+            ),
+            ExportScope::Selected | ExportScope::Each => (
+                picked.len(),
+                picked
+                    .iter()
+                    .filter(|(_, item)| doc_view::title(item).is_some())
+                    .count(),
+            ),
+        };
         let frame = showing_frame(studio);
         let container = self.codec(studio).container();
+        let trimmed_name = export_stem(&self.name, container);
+        let folder = self.folder.trim_end_matches('/');
+        let duration_secs = self.duration_secs(studio);
+        let clip_rows: Vec<ExportClipItem> = exportable
+            .iter()
+            .map(|(id, item)| {
+                let id_str = id.to_string();
+                let start = doc_view::start_s(item).max(0.0) as i32;
+                let end = doc_view::end_s(item).max(0.0) as i32;
+                let len = doc_view::len_s(item).max(0.0) as i32;
+                let display_name = if item.name.trim().is_empty() {
+                    format!("Clip {id_str}")
+                } else {
+                    item.name.clone()
+                };
+                ExportClipItem {
+                    selected: self.selected_clips.iter().any(|held| held == &id_str),
+                    id: id_str.into(),
+                    name: display_name.into(),
+                    range: format!("{}:{:02} – {}:{:02}", start / 60, start % 60, end / 60, end % 60)
+                        .into(),
+                    duration: format!("{}:{:02}", len / 60, len % 60).into(),
+                }
+            })
+            .collect();
+        let file_pattern = if let Some((_, first_item)) = picked.first() {
+            let base = if trimmed_name.is_empty() {
+                "clip"
+            } else {
+                trimmed_name
+            };
+            let stem = clip_file_stem(base, 0, picked.len(), &first_item.name);
+            format!("{folder}/{stem}.{container}")
+        } else {
+            let base = if trimmed_name.is_empty() {
+                "clip"
+            } else {
+                trimmed_name
+            };
+            format!("{folder}/{base}-01.{container}")
+        };
         ExportData {
             open: self.open,
             name: self.name.as_str().into(),
             // The name as it will be written: trimmed, as `begin` trims it.
-            path: format!(
-                "{}/{}.{container}",
-                self.folder.trim_end_matches('/'),
-                self.name.trim()
-            )
-            .into(),
+            path: format!("{folder}/{trimmed_name}.{container}").into(),
+            scope: self.scope,
+            clips: ModelRc::new(VecModel::from(clip_rows)),
+            selected_count: picked.len() as i32,
+            file_pattern: file_pattern.into(),
             format: format!("{width} × {height} · {rate:.2} fps").into(),
             duration: {
-                let whole = studio.duration().max(0.0) as i32;
+                let whole = duration_secs.max(0.0) as i32;
                 format!("{}:{:02}", whole / 60, whole % 60).into()
             },
-            contents: if titles > 0 {
+            contents: if self.scope == ExportScope::Each {
+                tf("export.contentsClipsFiles", &[&clips])
+            } else if titles > 0 {
                 tf("export.contentsClipsTitles", &[&clips, &titles])
             } else {
                 tf("export.contentsClips", &[&clips])
@@ -761,18 +1200,27 @@ impl ExportPane {
             },
             message: self.message.as_str().into(),
             done_size: bytes(self.written_bytes as f32).into(),
+            done_count: self.written_count as i32,
             // The average the file came to, sound and all, over its
             // length: what was written, to set beside what was asked.
             done_mbps: if self.written_bytes > 0 {
+                let secs = if self.exported_duration > 0.0 {
+                    self.exported_duration
+                } else {
+                    studio.duration()
+                };
                 format!(
                     "{:.1}",
-                    self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0
+                    self.written_bytes as f32 * 8.0 / secs.max(0.001) / 1_000_000.0
                 )
             } else {
                 String::new()
             }
             .into(),
-            empty: clips == 0,
+            empty: match self.scope {
+                ExportScope::Timeline => placed.is_empty(),
+                ExportScope::Selected | ExportScope::Each => picked.is_empty(),
+            },
         }
     }
 }
@@ -868,6 +1316,18 @@ fn writable(codec: concat_media::VideoCodec) -> bool {
         .unwrap_or(codec == concat_media::VideoCodec::H264)
 }
 
+/// Both the text field and the Windows picker may supply the extension.
+fn export_stem<'a>(typed: &'a str, container: &str) -> &'a str {
+    let mut stem = typed.trim();
+    while let Some((base, suffix)) = stem.rsplit_once('.') {
+        if !suffix.eq_ignore_ascii_case(container) {
+            break;
+        }
+        stem = base.trim_end();
+    }
+    stem
+}
+
 /// The typed name as the file's, or `None` for one that cannot be: empty
 /// once trimmed, a dot or two, or holding a character no file system
 /// here takes. The set is Windows' - a slash and a backslash, the colon,
@@ -881,6 +1341,79 @@ fn file_name(typed: &str) -> Option<String> {
     }
     let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
     (!name.chars().any(refused)).then(|| name.to_owned())
+}
+
+/// Human-readable label for a render stage reported by the exporter.
+fn stage_label(stage: &str) -> String {
+    match stage {
+        "rendering" => t("export.renderingVideo"),
+        concat_export::RENDERING_IN_SOFTWARE => t("export.renderingInSoftware"),
+        "mixing audio" => t("export.mixingAudio"),
+        "muxing" => t("export.finalisingFile"),
+        other => other.to_owned(),
+    }
+}
+
+/// All clips on the showing timeline that can be individually selected for
+/// export, ordered by start time and then lane index.
+fn exportable_clips(studio: &Studio) -> Vec<(ItemId, &Item)> {
+    let doc = studio.doc();
+    let mut clips: Vec<(ItemId, &Item)> = doc_view::items(doc)
+        .into_iter()
+        .filter(|(_, item)| {
+            matches!(
+                doc_view::kind(doc, item),
+                doc_view::Kind::Video
+                    | doc_view::Kind::Audio
+                    | doc_view::Kind::Image
+                    | doc_view::Kind::Text
+                    | doc_view::Kind::Shape
+            )
+        })
+        .collect();
+    clips.sort_by_key(|(id, item)| {
+        let row = doc_view::row_of(doc, item.lane).unwrap_or(0);
+        (item.start, row, id.to_string())
+    });
+    clips
+}
+
+/// Replaces characters disallowed in file names with `_`, trims dots, spaces
+/// and underscores, and caps the segment length so multi-clip output paths
+/// remain portable across platforms.
+fn sanitize_clip_segment(name: &str) -> String {
+    let mut out = String::new();
+    let mut last_sep = false;
+    for ch in name.trim().chars() {
+        let bad = ch.is_control() || r#"/\:*?"<>|"#.contains(ch);
+        if bad || ch.is_whitespace() {
+            if !last_sep && !out.is_empty() {
+                out.push('_');
+                last_sep = true;
+            }
+        } else {
+            out.push(ch);
+            last_sep = false;
+        }
+    }
+    let trimmed = out.trim_matches(|c: char| c == '.' || c == '_' || c == ' ');
+    trimmed.chars().take(48).collect()
+}
+
+/// Builds a unique, deterministic filename stem for clip `index` of `total`
+/// in a multi-clip export: e.g. `MyCut-01-intro` or `MyCut-01` when unnamed.
+fn clip_file_stem(base: &str, index: usize, total: usize, clip_name: &str) -> String {
+    let width = if total >= 100 { 3 } else { 2 };
+    let num = index + 1;
+    let source = clip_name.rsplit_once('.').filter(|(_,ext)| matches!(
+        ext.to_ascii_lowercase().as_str(), "mp4"|"mkv"|"mov"|"avi"|"webm"|"m4v"|"wav"|"mp3"|"gif"|"png"|"jpg"|"jpeg"
+    )).map_or(clip_name, |(stem,_)|stem);
+    let safe = sanitize_clip_segment(source);
+    if safe.is_empty() {
+        format!("{base}-{num:0width$}")
+    } else {
+        format!("{base}-{num:0width$}-{safe}")
+    }
 }
 
 #[cfg(test)]
@@ -923,6 +1456,15 @@ mod tests {
     /// A name is a file's or the export does not start: trimmed, never
     /// empty, never a path, and none of the characters Windows refuses.
     #[test]
+    fn export_names_accept_the_extension_or_just_the_stem() {
+        assert_eq!(export_stem("  My edit.MP4 ", "mp4"), "My edit");
+        assert_eq!(export_stem("cut.v2.mp4.mp4", "mp4"), "cut.v2");
+        assert_eq!(export_stem("cut.final", "mov"), "cut.final");
+        assert!(file_name(export_stem(".mp4", "mp4")).is_none());
+        assert!(file_name(export_stem("../bad.mp4", "mp4")).is_none());
+    }
+
+    #[test]
     fn the_file_name_is_a_file_name() {
         assert_eq!(file_name("  My cut "), Some("My cut".to_owned()));
         assert_eq!(file_name("cut.final"), Some("cut.final".to_owned()));
@@ -950,5 +1492,17 @@ mod tests {
         assert_eq!(ExportPane::rate_name((25, 1)), "25 fps");
         assert_eq!(ExportPane::rate_name((15, 1)), "15 fps");
         assert_eq!(ExportPane::rate_name((12500, 1000)), "12.5 fps");
+    }
+
+    #[test]
+    fn multi_clip_file_stems_are_safe_and_unique() {
+        assert_eq!(clip_file_stem("MyCut", 0, 3, "Intro Scene"), "MyCut-01-Intro_Scene");
+        assert_eq!(clip_file_stem("MyCut", 1, 3, "a/b:c*d?"), "MyCut-02-a_b_c_d");
+        assert_eq!(clip_file_stem("MyCut", 2, 3, "   ...  "), "MyCut-03");
+        assert_eq!(clip_file_stem("MyCut", 0, 120, "Clip"), "MyCut-001-Clip");
+        assert_ne!(
+            clip_file_stem("MyCut", 0, 2, "Same"),
+            clip_file_stem("MyCut", 1, 2, "Same")
+        );
     }
 }

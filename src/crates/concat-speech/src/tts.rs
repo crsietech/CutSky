@@ -51,6 +51,14 @@ pub enum Family {
     /// Kyutai's Pocket TTS: a voice is a recording, read in one of its
     /// languages, quickly on a plain CPU.
     Pocket,
+    /// k2-fsa's OmniVoice: massively multilingual (600+ languages) with
+    /// optional zero-shot voice cloning via a masked-diffusion backbone.
+    OmniVoice,
+    /// Lightweight Piper Telugu VITS voices (Padmavathi & Venkatesh, ~60.6 MB
+    /// each) with pure-Rust Telugu G2P (no espeak-ng).
+    PiperTe,
+    /// Microsoft Edge neural voices via `edge-tts` (no model weights download).
+    EdgeTts,
     /// The phone's own text-to-speech engine, in the phone's voice.
     System,
 }
@@ -65,6 +73,19 @@ pub const KOKORO_ID: &str = "kokoro-82m-v1.0";
 /// The quick voice's model id, whether or not this build reads with it.
 pub const POCKET_ID: &str = "pocket-tts";
 
+/// OmniVoice's model id, whether or not this build reads with it.
+pub const OMNIVOICE_ID: &str = "omnivoice-int4";
+
+/// Piper Telugu's model id, whether or not this build reads with it.
+pub const PIPER_TE_ID: &str = "piper-telugu";
+
+/// Microsoft Edge neural TTS model id.
+pub const EDGE_TTS_ID: &str = crate::edge_tts::ID;
+
+/// The default language code OmniVoice opens on (`"auto"` detects across 600+
+/// languages).
+pub const OMNIVOICE_FIRST: &str = "auto";
+
 /// The language the quick voice is downloaded with, and reads in when
 /// none is chosen.
 pub const POCKET_FIRST: &str = "en";
@@ -77,6 +98,12 @@ pub fn family_of(id: &str) -> Family {
         Family::Kokoro
     } else if id == POCKET_ID {
         Family::Pocket
+    } else if id == OMNIVOICE_ID {
+        Family::OmniVoice
+    } else if id == PIPER_TE_ID {
+        Family::PiperTe
+    } else if id == EDGE_TTS_ID {
+        Family::EdgeTts
     } else {
         Family::Chatterbox
     }
@@ -137,6 +164,26 @@ const KNOWN_MODELS: &[KnownModel] = &[
         label: "Quick voice",
         blurb: "Reads in any voice from a few seconds of it, quicker than it plays on most computers. English, German, Spanish, Italian and Portuguese; a language comes down the first time you read in it.",
         approx_bytes: crate::pocket::BYTES,
+    },
+    #[cfg(feature = "omnivoice")]
+    KnownModel {
+        id: crate::omnivoice::ID,
+        label: "OmniVoice (600+ languages)",
+        blurb: "Multilingual zero-shot voice across 600+ languages with auto-detect or language selection and optional voice cloning from a recording.",
+        approx_bytes: crate::omnivoice::BYTES,
+    },
+    #[cfg(feature = "piper_te")]
+    KnownModel {
+        id: crate::piper_te::ID,
+        label: "Piper Telugu (lightweight)",
+        blurb: "Fast local Telugu narration with pure-Rust Telugu G2P (Padmavathi female & Venkatesh male, ~60.6 MB each).",
+        approx_bytes: crate::piper_te::BYTES,
+    },
+    KnownModel {
+        id: EDGE_TTS_ID,
+        label: "Edge TTS (Microsoft Neural)",
+        blurb: "Cloud neural voices via edge-tts across English, Hindi, Telugu, Spanish, French, German, Japanese, Portuguese and Arabic — zero model download.",
+        approx_bytes: 0,
     },
     KnownModel {
         id: SYSTEM_ID,
@@ -219,6 +266,33 @@ fn pocket_language(voice: i32) -> Option<&'static str> {
         .map(|(_, _, _, code)| *code)
 }
 
+include!("omnivoice_languages.rs");
+
+/// OmniVoice's clone id for `language`, falling back to `"auto"`.
+pub fn omnivoice_clone(language: &str) -> Option<i32> {
+    let language = if language == "ar" { "arb" } else { language };
+    OMNIVOICE_VOICES
+        .iter()
+        .find(|(_, _, clone, code)| *clone && *code == language)
+        .or_else(|| OMNIVOICE_VOICES.iter().find(|(_, _, clone, _)| *clone))
+        .map(|(id, _, _, _)| *id)
+}
+
+/// The language code an OmniVoice voice id selects.
+#[cfg_attr(not(feature = "omnivoice"), allow(dead_code))]
+fn omnivoice_language(voice: i32) -> Option<&'static str> {
+    OMNIVOICE_VOICES
+        .iter()
+        .find(|(id, _, _, _)| *id == voice)
+        .map(|(_, _, _, code)| *code)
+}
+
+/// Piper Telugu's two verified voices (`rhasspy/piper-voices`, MIT).
+pub const PIPER_TE_VOICES: &[(i32, &str, &str)] = &[
+    (6000, "padmavathi", "te"),
+    (6001, "venkatesh", "te"),
+];
+
 /// The phone's voice: whichever its engine is set to.
 pub const SYSTEM_VOICES: &[(i32, &str)] = &[(3000, "system_default")];
 
@@ -249,6 +323,9 @@ pub fn is_clone(voice: i32) -> bool {
         || POCKET_VOICES
             .iter()
             .any(|(id, _, file, _)| *id == voice && file.is_none())
+        || OMNIVOICE_VOICES
+            .iter()
+            .any(|(id, _, clone, _)| *id == voice && *clone)
 }
 
 /// Chatterbox reads the voice from this many seconds of a recording at
@@ -266,6 +343,16 @@ fn kokoro_voice(voice: i32) -> Option<&'static str> {
     }
 }
 
+/// Resolve legacy Edge ids only when the stored model identifies Edge.
+/// OmniVoice uses the same numbers for its original language catalog.
+pub fn model_voice_id(family: Family, id: i32) -> i32 {
+    if family == Family::EdgeTts && (7000..=7026).contains(&id) {
+        id + 10_000
+    } else {
+        id
+    }
+}
+
 /// Which family a voice id belongs to.
 pub fn voice_family(voice: i32) -> Option<Family> {
     if kokoro_voice(voice).is_some() {
@@ -274,6 +361,12 @@ pub fn voice_family(voice: i32) -> Option<Family> {
         Some(Family::Chatterbox)
     } else if POCKET_VOICES.iter().any(|(id, _, _, _)| *id == voice) {
         Some(Family::Pocket)
+    } else if OMNIVOICE_VOICES.iter().any(|(id, _, _, _)| *id == voice) {
+        Some(Family::OmniVoice)
+    } else if PIPER_TE_VOICES.iter().any(|(id, _, _)| *id == voice) {
+        Some(Family::PiperTe)
+    } else if crate::edge_tts::voice_by_id(voice).is_some() {
+        Some(Family::EdgeTts)
     } else if SYSTEM_VOICES.iter().any(|(id, _)| *id == voice) {
         Some(Family::System)
     } else {
@@ -294,6 +387,19 @@ fn voice_name(voice: i32) -> Option<&'static str> {
                     .find(|(id, _, _, _)| *id == voice)
                     .map(|(_, name, _, _)| *name)
             })
+            .or_else(|| {
+                OMNIVOICE_VOICES
+                    .iter()
+                    .find(|(id, _, _, _)| *id == voice)
+                    .map(|(_, name, _, _)| *name)
+            })
+            .or_else(|| {
+                PIPER_TE_VOICES
+                    .iter()
+                    .find(|(id, _, _)| *id == voice)
+                    .map(|(_, name, _)| *name)
+            })
+            .or_else(|| crate::edge_tts::voice_by_id(voice).map(|v| v.key))
             .or_else(|| {
                 SYSTEM_VOICES
                     .iter()
@@ -343,13 +449,27 @@ fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
         Family::Pocket => model_dir(dirs, id).is_ok_and(|dir| crate::pocket::installed(&dir)),
         #[cfg(not(feature = "pocket"))]
         Family::Pocket => false,
+        #[cfg(feature = "omnivoice")]
+        Family::OmniVoice => {
+            model_dir(dirs, id).is_ok_and(|dir| crate::omnivoice::installed(&dir))
+        }
+        #[cfg(not(feature = "omnivoice"))]
+        Family::OmniVoice => false,
+        #[cfg(feature = "piper_te")]
+        Family::PiperTe => model_dir(dirs, id).is_ok_and(|dir| crate::piper_te::installed(&dir)),
+        #[cfg(not(feature = "piper_te"))]
+        Family::PiperTe => false,
+        Family::EdgeTts => crate::edge_tts::available(),
     }
 }
 
 /// Whether this build offers a model at all: the phone's voice only where
 /// a phone handed one over.
 fn offered(id: &str) -> bool {
-    family_of(id) != Family::System || system_voice().is_some()
+    match family_of(id) {
+        Family::System => system_voice().is_some(),
+        _ => true,
+    }
 }
 
 /// One model, as the settings panel shows it.
@@ -431,6 +551,10 @@ pub struct SpeakRequest {
     /// For [`CHATTERBOX_CLONE`]: the recording to read in the voice of.
     #[serde(default)]
     pub reference: Option<Reference>,
+    /// Transcript of the reference clip when known (auto-transcribed from the
+    /// trimmed reference slice for OmniVoice when omitted).
+    #[serde(default)]
+    pub ref_text: Option<String>,
     /// What to say.
     pub text: String,
     /// Speaking rate; 1.0 is the voice's natural pace. The phone's voice
@@ -523,6 +647,12 @@ pub struct Speech {
     /// The quick voice, open in one language: kept between reads.
     #[cfg(feature = "pocket")]
     pocket: Mutex<Option<Arc<crate::pocket::Pocket>>>,
+    /// OmniVoice, open with all ONNX sessions and tokenizer: kept between reads.
+    #[cfg(feature = "omnivoice")]
+    omnivoice: Mutex<Option<Arc<crate::omnivoice::OmniVoice>>>,
+    /// Piper Telugu VITS sessions (Padmavathi / Venkatesh): kept between reads.
+    #[cfg(feature = "piper_te")]
+    piper_te: Mutex<Option<Arc<crate::piper_te::PiperTe>>>,
 }
 
 impl Default for Speech {
@@ -542,6 +672,10 @@ impl Speech {
             kokoro: Mutex::new(None),
             #[cfg(feature = "pocket")]
             pocket: Mutex::new(None),
+            #[cfg(feature = "omnivoice")]
+            omnivoice: Mutex::new(None),
+            #[cfg(feature = "piper_te")]
+            piper_te: Mutex::new(None),
         }
     }
 
@@ -581,6 +715,9 @@ impl Speech {
                         }),
                 )
                 .chain(kokoro_voices())
+                .chain(omnivoice_voices())
+                .chain(piper_te_voices())
+                .chain(edge_tts_voices())
                 .chain(
                     SYSTEM_VOICES
                         .iter()
@@ -634,6 +771,21 @@ impl Speech {
                 let _ = (destination, cancel, &mut progress);
                 Err("The quick voice is not part of this build".into())
             }
+            #[cfg(feature = "omnivoice")]
+            Family::OmniVoice => crate::omnivoice::download(&destination, cancel, &mut progress),
+            #[cfg(not(feature = "omnivoice"))]
+            Family::OmniVoice => {
+                let _ = (destination, cancel, &mut progress);
+                Err("OmniVoice is not part of this build".into())
+            }
+            #[cfg(feature = "piper_te")]
+            Family::PiperTe => crate::piper_te::download(&destination, cancel, &mut progress),
+            #[cfg(not(feature = "piper_te"))]
+            Family::PiperTe => {
+                let _ = (destination, cancel, &mut progress);
+                Err("Piper Telugu is not part of this build".into())
+            }
+            Family::EdgeTts => crate::edge_tts::install(),
         }
     }
 
@@ -656,6 +808,9 @@ impl Speech {
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
         if family_of(id) == Family::System {
             return Err("the phone's voice is part of the phone".to_owned());
+        }
+        if family_of(id) == Family::EdgeTts {
+            return Err("Edge TTS uses zero local weights (manage via pip uninstall edge-tts)".to_owned());
         }
         let dir = model_dir(dirs, id)?;
         let mut engine = self
@@ -682,6 +837,20 @@ impl Speech {
             })? = None;
             concat_infer::forget(&dir);
         }
+        #[cfg(feature = "omnivoice")]
+        if family_of(id) == Family::OmniVoice {
+            *self.omnivoice.try_lock().map_err(|_| {
+                "speech is being generated - wait for it or cancel it first".to_owned()
+            })? = None;
+            concat_infer::forget(&dir);
+        }
+        #[cfg(feature = "piper_te")]
+        if family_of(id) == Family::PiperTe {
+            *self.piper_te.try_lock().map_err(|_| {
+                "speech is being generated - wait for it or cancel it first".to_owned()
+            })? = None;
+            concat_infer::forget(&dir);
+        }
         std::fs::remove_dir_all(&dir)
             .map_err(|error| format!("could not remove {}: {error}", dir.display()))
     }
@@ -696,6 +865,22 @@ impl Speech {
         #[cfg(feature = "pocket")]
         if self.pocket.try_lock().is_ok_and(|pocket| pocket.is_some()) {
             return Some(crate::pocket::ID.to_owned());
+        }
+        #[cfg(feature = "omnivoice")]
+        if self
+            .omnivoice
+            .try_lock()
+            .is_ok_and(|omnivoice| omnivoice.is_some())
+        {
+            return Some(crate::omnivoice::ID.to_owned());
+        }
+        #[cfg(feature = "piper_te")]
+        if self
+            .piper_te
+            .try_lock()
+            .is_ok_and(|piper| piper.is_some())
+        {
+            return Some(crate::piper_te::ID.to_owned());
         }
         let engine = self.engine.try_lock().ok()?;
         #[cfg(feature = "chatterbox")]
@@ -718,11 +903,19 @@ impl Speech {
         let cancel = job.cancel_handle();
         let started = std::time::Instant::now();
 
+        let family = family_of(&request.model_id);
+        let migrated;
+        let request = if model_voice_id(family, request.voice) != request.voice {
+            migrated = SpeakRequest {
+                voice: model_voice_id(family, request.voice),
+                ..request.clone()
+            };
+            &migrated
+        } else { request };
         let text = request.text.trim();
         if text.is_empty() {
             return Err("nothing to say: the text is empty".into());
         }
-        let family = family_of(&request.model_id);
         log::info!(
             "tts: {} reading {} characters with voice {} ({}), speed {:.2}{}",
             request.model_id,
@@ -828,6 +1021,80 @@ impl Speech {
             #[cfg(not(feature = "pocket"))]
             return Err("The quick voice is not part of this build".into());
         }
+        if family == Family::OmniVoice {
+            #[cfg(feature = "omnivoice")]
+            {
+                let duration = self.speak_omnivoice(
+                    dirs,
+                    &dir,
+                    request,
+                    text,
+                    speed,
+                    &file,
+                    &cancel,
+                    &mut progress,
+                )?;
+                log::info!(
+                    "tts: wrote {} ({duration:.2}s) in {:.1}s",
+                    file.display(),
+                    started.elapsed().as_secs_f32()
+                );
+                return Ok(SpeakResult {
+                    path: file.to_string_lossy().into_owned(),
+                    duration,
+                });
+            }
+            #[cfg(not(feature = "omnivoice"))]
+            return Err("OmniVoice is not part of this build".into());
+        }
+        if family == Family::PiperTe {
+            #[cfg(feature = "piper_te")]
+            {
+                let duration = self.speak_piper_te(
+                    &dir,
+                    request.voice,
+                    text,
+                    speed,
+                    &file,
+                    &cancel,
+                    &mut progress,
+                )?;
+                log::info!(
+                    "tts: wrote {} ({duration:.2}s) in {:.1}s",
+                    file.display(),
+                    started.elapsed().as_secs_f32()
+                );
+                return Ok(SpeakResult {
+                    path: file.to_string_lossy().into_owned(),
+                    duration,
+                });
+            }
+            #[cfg(not(feature = "piper_te"))]
+            return Err("Piper Telugu is not part of this build".into());
+        }
+        if family == Family::EdgeTts {
+            let rate = crate::edge_tts::SAMPLE_RATE;
+            progress(JobStage::Working { done: 0.0, next: 0.2 });
+            let spoken = crate::edge_tts::speak(request.voice, text, speed, &cancel, &mut |done| {
+                progress(JobStage::Working {
+                    done,
+                    next: (done + 0.25).min(1.0),
+                });
+            })?;
+            validate_audio(&spoken)?;
+            std::fs::write(&file, wav_bytes(&spoken, rate))
+                .map_err(|error| format!("could not write {}: {error}", file.display()))?;
+            let duration = spoken.len() as f64 / f64::from(rate);
+            log::info!(
+                "tts: wrote {} ({duration:.2}s) in {:.1}s",
+                file.display(),
+                started.elapsed().as_secs_f32()
+            );
+            return Ok(SpeakResult {
+                path: file.to_string_lossy().into_owned(),
+                duration,
+            });
+        }
         if family == Family::System {
             let voice = system_voice().ok_or("this device has no voice of its own")?;
             let duration = speak_on_the_phone(voice, text, speed, &file, &cancel, &mut progress)?;
@@ -897,9 +1164,7 @@ impl Speech {
                 })
                 .map_err(Halt::from);
             let spoken = spoken?;
-            if spoken.is_empty() {
-                return Err("the engine produced no audio for this text".into());
-            }
+            validate_audio(&spoken)?;
             let rate = crate::chatterbox::SAMPLE_RATE;
             std::fs::write(&file, wav_bytes(&spoken, rate))
                 .map_err(|error| format!("could not write {}: {error}", file.display()))?;
@@ -989,13 +1254,186 @@ impl Speech {
                 });
             })
             .map_err(Halt::from)?;
-        if spoken.is_empty() {
-            return Err("the engine produced no audio for this text".into());
-        }
+        validate_audio(&spoken)?;
         let rate = crate::pocket::SAMPLE_RATE;
         std::fs::write(file, wav_bytes(&spoken, rate))
             .map_err(|error| format!("could not write {}: {error}", file.display()))?;
         Ok(spoken.len() as f64 / f64::from(rate))
+    }
+
+    /// Reads `text` with OmniVoice into `file`, optionally cloning the
+    /// reference recording carried by `request`. Returns seconds written.
+    #[cfg(feature = "omnivoice")]
+    #[allow(clippy::too_many_arguments)]
+    fn speak_omnivoice(
+        &self,
+        dirs: &AppDirs,
+        dir: &Path,
+        request: &SpeakRequest,
+        text: &str,
+        speed: f32,
+        file: &Path,
+        cancel: &Arc<std::sync::atomic::AtomicBool>,
+        progress: &mut dyn FnMut(JobStage),
+    ) -> Result<f64, Halt> {
+        let lang = omnivoice_language(request.voice);
+        let mut open = self
+            .omnivoice
+            .lock()
+            .map_err(|_| "speech state poisoned".to_owned())?;
+        if open.is_none() {
+            progress(JobStage::Loading);
+            let loading = std::time::Instant::now();
+            let model = crate::omnivoice::OmniVoice::open(dir)?;
+            log::info!(
+                "tts: omnivoice open in {:.1}s",
+                loading.elapsed().as_secs_f32()
+            );
+            *open = Some(Arc::new(model));
+        }
+        let omnivoice = Arc::clone(open.as_ref().expect("opened above"));
+        drop(open);
+
+        let (ref_codes, ref_text) = if is_clone(request.voice) {
+            progress(JobStage::Reading);
+            let trimmed = reference_samples(dir, request)?;
+            let aligned_len = trimmed.len() - (trimmed.len() % crate::omnivoice::HOP_LENGTH);
+            if aligned_len < REFERENCE_RATE as usize / 2 {
+                return Err(
+                    "not enough clear speech in the selected voice sample — pick a clip or timestamp where someone is speaking"
+                        .into(),
+                );
+            }
+            let samples = &trimmed[..aligned_len];
+            let explicit_ref_text = request
+                .ref_text
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned);
+            let ref_text = match explicit_ref_text {
+                Some(t) => Some(t),
+                None if crate::transcribe::fastest_whisper_for(dirs, None).is_none() => {
+                    log::info!("tts: using audio-only OmniVoice conditioning without Whisper");
+                    None
+                }
+                None => {
+                    // Transcribe the exact trimmed slice that feeds encode_reference
+                    // so OmniVoice's bidirectional text+audio context stays in sync.
+                    let mut samples_16k = crate::omnivoice::resample_linear(
+                        samples,
+                        REFERENCE_RATE,
+                        crate::omnivoice::SEMANTIC_RATE,
+                    );
+                    let sum_sq: f64 = samples_16k
+                        .iter()
+                        .map(|&s| f64::from(s) * f64::from(s))
+                        .sum();
+                    let rms = if samples_16k.is_empty() {
+                        0.0
+                    } else {
+                        (sum_sq / samples_16k.len() as f64).sqrt() as f32
+                    };
+                    if rms > 0.0 && rms < 0.1 {
+                        let gain = (0.1 / rms).min(8.0);
+                        for s in &mut samples_16k {
+                            *s = (*s * gain).clamp(-1.0, 1.0);
+                        }
+                    }
+                    let transcript = crate::transcribe::transcribe_reference_pcm(
+                        dirs,
+                        &samples_16k,
+                        None, // Detect the sample language independently of the output.
+                        cancel,
+                    )?;
+                    let Some(transcript) = transcript else {
+                        return Err(
+                            "no speech was heard in the selected voice sample — pick a clip or timestamp where someone is speaking"
+                                .into(),
+                        );
+                    };
+                    Some(transcript)
+                }
+            };
+            let codes = omnivoice.encode_reference(samples).map_err(Halt::from)?;
+            (Some(codes), ref_text)
+        } else {
+            (None, None)
+        };
+        progress(JobStage::Working {
+            done: 0.0,
+            next: OMNIVOICE_STEP,
+        });
+        let spoken = omnivoice
+            .speak(
+                text,
+                lang,
+                ref_codes.as_ref(),
+                ref_text.as_deref(),
+                speed,
+                cancel,
+                &mut |done| {
+                    progress(JobStage::Working {
+                        done,
+                        next: (done + OMNIVOICE_STEP).min(1.0),
+                    });
+                },
+            )
+            .map_err(Halt::from)?;
+        validate_audio(&spoken)?;
+        let rate = crate::omnivoice::SAMPLE_RATE;
+        std::fs::write(file, wav_bytes(&spoken, rate))
+            .map_err(|error| format!("could not write {}: {error}", file.display()))?;
+        Ok(spoken.len() as f64 / f64::from(rate))
+    }
+
+    /// Reads `text` with Piper Telugu (Padmavathi or Venkatesh) into `file`.
+    #[cfg(feature = "piper_te")]
+    #[allow(clippy::too_many_arguments)]
+    fn speak_piper_te(
+        &self,
+        dir: &Path,
+        voice_id: i32,
+        text: &str,
+        speed: f32,
+        file: &Path,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &mut dyn FnMut(JobStage),
+    ) -> Result<f64, Halt> {
+        let name = voice_name(voice_id).unwrap_or("padmavathi");
+        let voice = crate::piper_te::Voice::from_name(name);
+        let piper = {
+            let mut held = self
+                .piper_te
+                .lock()
+                .map_err(|_| "speech state poisoned".to_owned())?;
+            match held.as_ref() {
+                Some(p) => Arc::clone(p),
+                None => {
+                    progress(JobStage::Loading);
+                    let opened = Arc::new(crate::piper_te::PiperTe::open(dir)?);
+                    *held = Some(Arc::clone(&opened));
+                    opened
+                }
+            }
+        };
+        progress(JobStage::Working {
+            done: 0.0,
+            next: 0.25,
+        });
+        let samples = piper.speak(text, voice, speed, cancel, &mut |done| {
+            progress(JobStage::Working {
+                done,
+                next: (done + 0.25).min(1.0),
+            });
+        })?;
+        if samples.is_empty() {
+            return Err("the engine produced no audio for this text".into());
+        }
+        let rate = crate::piper_te::SAMPLE_RATE;
+        std::fs::write(file, wav_bytes(&samples, rate))
+            .map_err(|error| format!("could not write {}: {error}", file.display()))?;
+        Ok(samples.len() as f64 / f64::from(rate))
     }
 
     /// Reads `text` with Kokoro in `voice` into `file`, opening the model
@@ -1096,6 +1534,58 @@ fn kokoro_voices() -> Vec<VoiceInfo> {
     Vec::new()
 }
 
+/// How far ahead of OmniVoice's last report its next step is estimated.
+#[cfg(feature = "omnivoice")]
+const OMNIVOICE_STEP: f32 = 0.04;
+
+/// OmniVoice's language presets and clone ids, where this build has it.
+fn omnivoice_voices() -> Vec<VoiceInfo> {
+    if !cfg!(feature = "omnivoice") {
+        return Vec::new();
+    }
+    OMNIVOICE_VOICES
+        .iter()
+        .map(|(id, name, _, code)| VoiceInfo {
+            id: *id,
+            name: (*name).to_owned(),
+            language: Some((*code).to_owned()),
+            family: Family::OmniVoice,
+            avatar: None,
+        })
+        .collect()
+}
+
+/// Piper Telugu's speakers, where this build has it.
+fn piper_te_voices() -> Vec<VoiceInfo> {
+    if !cfg!(feature = "piper_te") {
+        return Vec::new();
+    }
+    PIPER_TE_VOICES
+        .iter()
+        .map(|(id, name, code)| VoiceInfo {
+            id: *id,
+            name: (*name).to_owned(),
+            language: Some((*code).to_owned()),
+            family: Family::PiperTe,
+            avatar: None,
+        })
+        .collect()
+}
+
+/// Microsoft Edge neural speakers.
+fn edge_tts_voices() -> Vec<VoiceInfo> {
+    crate::edge_tts::EDGE_VOICES
+        .iter()
+        .map(|voice| VoiceInfo {
+            id: voice.id,
+            name: voice.key.to_owned(),
+            language: Some(voice.language.to_owned()),
+            family: Family::EdgeTts,
+            avatar: None,
+        })
+        .collect()
+}
+
 /// The quick voice's voices, each with its language, where this build has
 /// it.
 fn pocket_voices() -> Vec<VoiceInfo> {
@@ -1121,7 +1611,10 @@ const POCKET_STEP: f32 = 0.25;
 
 /// What Chatterbox listens to a voice at, and the rate of the recordings
 /// Concat carries.
-#[cfg_attr(not(any(feature = "chatterbox", feature = "pocket")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "chatterbox", feature = "pocket", feature = "omnivoice")),
+    allow(dead_code)
+)]
 const REFERENCE_RATE: u32 = 24_000;
 
 /// Where the stock recordings are: written out of the app beside the
@@ -1257,7 +1750,10 @@ pub(crate) fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
 /// [`REFERENCE_RATE`]: one of the stock recordings in `dir` for a named
 /// voice, or the request's reference for a chosen one, cut to
 /// [`REFERENCE_SECONDS`] from where the voice is heard.
-#[cfg_attr(not(any(feature = "chatterbox", feature = "pocket")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "chatterbox", feature = "pocket", feature = "omnivoice")),
+    allow(dead_code)
+)]
 fn reference_samples(dir: &Path, request: &SpeakRequest) -> Result<Vec<f32>, String> {
     let (path, start) = if is_clone(request.voice) {
         let reference = request.reference.as_ref().ok_or_else(|| {
@@ -1314,10 +1810,81 @@ fn reference_samples(dir: &Path, request: &SpeakRequest) -> Result<Vec<f32>, Str
         path.display(),
         samples.len() as f32 / REFERENCE_RATE as f32
     );
+    if is_clone(request.voice) {
+        return prepare_clone(&samples);
+    }
     if peak < 0.01 {
         log::warn!("tts: the voice recording is near silent - the read will be in nobody's voice");
     }
     Ok(samples)
+}
+
+fn validate_audio(samples: &[f32]) -> Result<(), Halt> {
+    if samples.iter().any(|x| !x.is_finite()) || !samples.iter().any(|x| x.abs() > 0.0001) {
+        return Err("Speech engine returned silent or invalid audio. Try a clear recording.".into());
+    }
+    Ok(())
+}
+
+fn prepare_clone(samples: &[f32]) -> Result<Vec<f32>, String> {
+    let mut active = trim_reference_silence(samples, REFERENCE_RATE);
+    let frames = active.chunks(REFERENCE_RATE as usize / 50)
+        .filter(|chunk| chunk.iter().map(|x| x*x).sum::<f32>() > 0.004f32.powi(2) * chunk.len() as f32)
+        .count();
+    if frames < 15 || active.iter().any(|s| !s.is_finite()) {
+        return Err("Too little clear audio to clone. Choose 5–10 seconds of one speaker without music.".into());
+    }
+    let rms = (active.iter().map(|x| x*x).sum::<f32>() / active.len() as f32).sqrt();
+    let peak = active.iter().fold(0f32, |a,x| a.max(x.abs()));
+    let gain = (0.1 / rms).clamp(1., 8.).min(0.98 / peak);
+    for x in &mut active { *x *= gain; }
+    Ok(active)
+}
+
+/// Trims leading and trailing dead air from a reference recording while
+/// keeping ~80 ms of padding and at least 0.5 s of audio when active speech
+/// exists. Returns an empty slice when all frames are below the energy floor.
+fn trim_reference_silence(samples: &[f32], rate: u32) -> Vec<f32> {
+    if samples.is_empty() || rate == 0 {
+        return Vec::new();
+    }
+    let window = (rate as usize / 50).max(1); // 20 ms windows
+    let sum_sq: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+    let overall_rms = (sum_sq / samples.len() as f64).sqrt() as f32;
+    let threshold = (overall_rms * 0.22).clamp(0.004, 0.025);
+
+    let mut first_active: Option<usize> = None;
+    let mut last_active: Option<usize> = None;
+    for (idx, chunk) in samples.chunks(window).enumerate() {
+        let w_sq: f64 = chunk.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+        let w_rms = (w_sq / chunk.len() as f64).sqrt() as f32;
+        if w_rms >= threshold {
+            let start = idx * window;
+            let end = (start + chunk.len()).min(samples.len());
+            if first_active.is_none() {
+                first_active = Some(start);
+            }
+            last_active = Some(end);
+        }
+    }
+
+    let (Some(first), Some(last)) = (first_active, last_active) else {
+        return Vec::new();
+    };
+    let pad = (rate as usize * 80) / 1000;
+    let mut start = first.saturating_sub(pad);
+    let mut end = (last + pad).min(samples.len());
+    let min_len = (rate as usize / 2).min(samples.len());
+    if end - start < min_len {
+        let missing = min_len - (end - start);
+        let back = start.min(missing / 2);
+        start -= back;
+        end = (end + (missing - back)).min(samples.len());
+        if end - start < min_len {
+            start = end.saturating_sub(min_len);
+        }
+    }
+    samples[start..end].to_vec()
 }
 
 #[cfg(test)]
@@ -1327,6 +1894,29 @@ mod tests {
     /// Text longer than the phone reads at once is cut at sentences where
     /// one fits and at spaces where none does, never mid-word, and nothing
     /// is lost but the space between pieces.
+    #[test]
+    fn edge_ids_are_distinct_and_legacy_ids_are_model_specific() {
+        for edge in crate::edge_tts::EDGE_VOICES {
+            assert_eq!(voice_family(edge.id), Some(Family::EdgeTts));
+            assert_eq!(voice_name(edge.id), Some(edge.key));
+            let old = edge.id - 10_000;
+            assert_eq!(model_voice_id(Family::EdgeTts, old), edge.id);
+            assert_eq!(model_voice_id(Family::OmniVoice, old), old);
+            assert_eq!(voice_family(old), Some(Family::OmniVoice));
+        }
+    }
+
+    #[test]
+    fn cloning_rejects_silence_and_trims_quiet_references() {
+        let mut clip = vec![0.; REFERENCE_RATE as usize * 3];
+        assert!(prepare_clone(&clip).is_err());
+        assert!(validate_audio(&clip).is_err());
+        assert!(validate_audio(&[0.5, f32::NAN]).is_err());
+        clip[24000..48000].fill(0.02);
+        let clean = prepare_clone(&clip).unwrap();
+        assert!(clean.len() < 32000 && clean[4000] > 0.08);
+    }
+
     #[test]
     fn long_text_is_read_in_pieces_at_sentences() {
         assert_eq!(pieces("Hello there.", 100), ["Hello there."]);
@@ -1437,6 +2027,7 @@ mod tests {
             model_id: "chatterbox-turbo-q8".to_owned(),
             voice,
             reference,
+            ref_text: None,
             text: "hello".to_owned(),
             speed: 1.0,
             project: String::new(),
@@ -1488,6 +2079,7 @@ mod tests {
                 model_id: "chatterbox-turbo-q8".to_owned(),
                 voice,
                 reference: None,
+                ref_text: None,
                 text: "hello".to_owned(),
                 speed: 1.0,
                 project: String::new(),
@@ -1513,5 +2105,23 @@ mod tests {
         assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), 22_050);
         assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()), 6);
         assert_eq!(wav.len(), 50);
+    }
+
+    #[test]
+    fn trim_reference_silence_strips_dead_air_and_keeps_speech() {
+        // 1.5s silence + 1.0s active tone + 1.5s silence at 24 kHz.
+        let rate = REFERENCE_RATE;
+        let mut audio = vec![0.0f32; rate as usize * 4];
+        for sample in &mut audio[(rate as usize * 3 / 2)..(rate as usize * 5 / 2)] {
+            *sample = 0.25;
+        }
+        let trimmed = trim_reference_silence(&audio, rate);
+        assert!(
+            trimmed.len() >= rate as usize && trimmed.len() <= (rate as usize * 13 / 10),
+            "unexpected trimmed len: {}",
+            trimmed.len()
+        );
+        // Pure silence returns empty so caller can reject non-speech clips cleanly.
+        assert!(trim_reference_silence(&vec![0.0f32; rate as usize], rate).is_empty());
     }
 }

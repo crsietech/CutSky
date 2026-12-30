@@ -429,13 +429,60 @@ export component PaneSwitcher inherits Rectangle {
 // adds goes wherever there is most room — see `dock-add` in main.rs, which
 // halves the largest seat along its longer side, the way a tiling window
 // manager places a new window.
+// "Reset layout". Non-destructive, so it keeps the neutral hover ink of the
+// view rows rather than RemoveRow's danger tint.
+component ResetLayoutRow inherits Rectangle {
+    callback chosen();
+
+    height: 26px;
+
+    Rectangle {
+        x: 4px;
+        y: 0;
+        width: parent.width - 8px;
+        height: parent.height;
+        border-radius: Theme.r-sm;
+        background: touch.has-hover ? Theme.field-hover : Colors.transparent;
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    glyph: Glyph.reset;
+                    size: 13px;
+                    tint: touch.has-hover ? Theme.fg : Theme.fg-muted;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: I18n.t("studio.resetLayout");
+                color: touch.has-hover ? Theme.fg : Theme.fg-muted;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.chosen(); }
+        }
+    }
+}
+
 export component AddPaneButton inherits Rectangle {
     callback added(kind: PaneKind);
+    callback reset-layout();
 
     property <length> menu-w: 168px;
-    /// Six view rows and the surface's padding; held to the room under the
-    /// button the way the seat's own menu is.
-    property <length> list-h: 6 * 26px + 8px;
+    /// Six view rows, the rule and the reset-layout row, then the surface's
+    /// padding; held to the room under the button the way the seat's own menu is.
+    property <length> list-h: 6 * 26px + 9px + 26px + 8px;
     property <length> menu-h: Math.min(root.list-h, Math.max(3 * 26px + 8px,
         Panes.room-below(root.absolute-position.y + root.height + 4px)));
 
@@ -514,6 +561,12 @@ export component AddPaneButton inherits Rectangle {
                     SwitchRow {
                         kind: PaneKind.timeline;
                         chosen => { menu.close(); root.added(PaneKind.timeline); }
+                    }
+
+                    SwitchDivider { }
+
+                    ResetLayoutRow {
+                        chosen => { menu.close(); root.reset-layout(); }
                     }
                 }
             }

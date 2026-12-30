@@ -1,0 +1,52 @@
+format = 1
+
+[caption]
+id = "concat.gaming-neon"
+name_key = "captionStyle.gamingNeon"
+[caption.names]
+en = "Gaming Neon"
+
+[caption.samples]
+en = "CLUTCH PLAY\nVICTORY ROYALE"
+fr = "ACTION DÉCISIVE\nVICTOIRE"
+ja = "神プレイで\n勝利をつかむ"
+ur = "شاندار کھیل\nفتح حاصل"
+"zh-Hans" = "关键操作\n拿下胜利"
+
+[layout]
+chars_per_line = 24
+lines = 1
+words_per_line = 3
+max_seconds = 2.6
+
+[look]
+font_family = "Black Ops One"
+font_weight = 400
+size = 1.12
+color = "#e0f2fe"
+case = "upper"
+outline = "#020617"
+outline_width = 0.008
+shadow = true
+plate = "#0b1021cc"
+plate_radius = 0.16
+
+[words.upcoming]
+opacity = 0.65
+
+[words.spoken]
+color = "#22d3ee"
+scale = 1.14
+
+[words.keyword]
+color = "#f472b6"
+
+[motion]
+kind = "glow-pulse"
+seconds = 0.24
+intensity = 1.2
+easing = "ease-out"
+
+[variety]
+spoken_colors = ["#22d3ee", "#a855f7", "#f472b6"]
+order = "sequence"

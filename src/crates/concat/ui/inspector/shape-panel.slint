@@ -6,7 +6,7 @@ import { Glyph } from "../icons.slint";
 import { Row, Section, SectionBody, SectionHeader } from "../primitives/panel.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
-import { ColourField, Param, ParamFormat } from "controls.slint";
+import { ColourField, Param, ParamFormat, ResetButton } from "controls.slint";
 import { ClipField, SelectedClipData } from "../timeline/model.slint";
 
 // The Shape section: everything a vector figure is, in the order it is
@@ -25,6 +25,7 @@ export component ShapePanel inherits VerticalLayout {
     /// 0 the fill, 1 the blend's second colour, 2 the outline, 3 the shadow.
     callback set-colour(which: int, value: color);
     callback commit();
+    callback reset(section: string);
 
     property <bool> line: root.selected.shape-is-line;
     property <int> kind: root.selected.shape-kind;
@@ -75,6 +76,9 @@ export component ShapePanel inherits VerticalLayout {
         first: true;
         SectionHeader {
             title: I18n.t("shapePanel.figure");
+            ResetButton {
+                reset => { root.reset("shape-figure"); }
+            }
         }
         SectionBody {
             // In ShapeKind::ALL's order.
@@ -177,6 +181,9 @@ export component ShapePanel inherits VerticalLayout {
             switchable: true;
             on: root.selected.shape-fill-on;
             switched(on) => { root.put(ClipField.shape-fill-on, on ? 1 : 0); }
+            ResetButton {
+                reset => { root.reset("shape-fill"); }
+            }
         }
         if root.selected.shape-fill-on: SectionBody {
             ColourField {
@@ -219,6 +226,9 @@ export component ShapePanel inherits VerticalLayout {
             switchable: !root.line;
             on: root.line || root.selected.shape-stroke-on;
             switched(on) => { root.put(ClipField.shape-stroke-on, on ? 1 : 0); }
+            ResetButton {
+                reset => { root.reset("shape-outline"); }
+            }
         }
         if root.line || root.selected.shape-stroke-on: SectionBody {
             ColourField {
@@ -311,6 +321,10 @@ export component ShapePanel inherits VerticalLayout {
             switchable: true;
             on: root.selected.shape-shadow-on;
             switched(on) => { root.put(ClipField.shape-shadow-on, on ? 1 : 0); }
+            ResetButton {
+                dirty: root.selected.shape-shadow-on;
+                reset => { root.reset("shape-shadow"); }
+            }
         }
         if root.selected.shape-shadow-on: SectionBody {
             ColourField {

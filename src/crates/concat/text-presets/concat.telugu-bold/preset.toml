@@ -1,0 +1,14 @@
+id = "concat.telugu-bold"
+name = "Telugu Bold"
+language = "Telugu"
+order = 53
+
+[style]
+content = "తెలుగు టైటిల్"
+fontFamily = "Noto Sans Telugu"
+fontWeight = 700
+fontSize = 0.085
+color = "#ffffff"
+strokeWidth = 0.008
+strokeColor = "#000000"
+shadow = true

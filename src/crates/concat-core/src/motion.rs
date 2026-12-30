@@ -48,11 +48,23 @@ pub enum Move {
     Swing,
     /// Squashed flat and wide, springing back to shape.
     Squash,
+    /// Overshooting elastic spring arrival or release.
+    Elastic,
+    /// Digital glitch horizontal split and flash.
+    Glitch,
+    /// Soft atmospheric scale and opacity reveal/exit.
+    BlurReveal,
+    /// Smooth cross-dissolve fade.
+    Dissolve,
+    /// Stepped pixel shrink disappear / appear.
+    PixelDisappear,
+    /// Clean scale shrink to zero.
+    Shrink,
 }
 
 impl Move {
     /// Every move, in the order the picker lists them.
-    pub const ALL: [Move; 14] = [
+    pub const ALL: [Move; 20] = [
         Move::Fade,
         Move::SlideLeft,
         Move::SlideRight,
@@ -67,6 +79,12 @@ impl Move {
         Move::Flip,
         Move::Swing,
         Move::Squash,
+        Move::Elastic,
+        Move::Glitch,
+        Move::BlurReveal,
+        Move::Dissolve,
+        Move::PixelDisappear,
+        Move::Shrink,
     ];
 
     /// The move's name in documents and the API.
@@ -86,6 +104,12 @@ impl Move {
             Move::Flip => "flip",
             Move::Swing => "swing",
             Move::Squash => "squash",
+            Move::Elastic => "elastic",
+            Move::Glitch => "glitch",
+            Move::BlurReveal => "blur-reveal",
+            Move::Dissolve => "dissolve",
+            Move::PixelDisappear => "pixel-disappear",
+            Move::Shrink => "shrink",
         }
     }
 
@@ -169,6 +193,38 @@ impl Move {
                     pose.stretch_y = 1.0 - gone;
                 }
             }
+            Move::Elastic => {
+                if s < 0.0 {
+                    let p = elastic_out(1.0 - gone);
+                    pose.scale = p.max(0.0);
+                    pose.opacity = ((1.0 - gone) * 5.0).min(1.0);
+                } else {
+                    pose.scale = (1.0 - gone).max(0.0);
+                    pose.opacity = 1.0 - gone;
+                }
+            }
+            Move::Glitch => {
+                let jitter = (s * 43.0).sin();
+                pose.dx = travel * 0.08 * jitter;
+                pose.dy = travel * 0.025 * (s * 67.0).cos();
+                pose.stretch_x = 1.0 + travel.abs() * 0.32 * jitter.abs();
+                pose.opacity = ((1.0 - travel.abs() * 0.85)
+                    * if jitter.abs() > 0.72 { 0.4 } else { 1.0 })
+                .clamp(0.0, 1.0);
+            }
+            Move::BlurReveal | Move::Dissolve => {
+                pose.scale = 1.0 + travel.abs() * 0.07;
+                pose.opacity = (1.0 - gone).clamp(0.0, 1.0);
+            }
+            Move::PixelDisappear => {
+                let step = (gone * 8.0).floor() / 8.0;
+                pose.scale = (1.0 - step * 0.38).max(0.05);
+                pose.opacity = (1.0 - step).clamp(0.0, 1.0);
+            }
+            Move::Shrink => {
+                pose.scale = (1.0 - gone).max(0.0);
+                pose.opacity = (1.0 - gone * 0.85).clamp(0.0, 1.0);
+            }
         }
         pose
     }
@@ -195,11 +251,19 @@ pub enum Cycle {
     Flicker,
     /// Fades a little and back, slowly.
     Breathe,
+    /// Vertical elastic bounce hop.
+    Bounce,
+    /// Quick horizontal/vertical shake.
+    Shake,
+    /// Pendulum swing on top hinge.
+    Swing,
+    /// Luminous scale/opacity radiance pulse.
+    Glow,
 }
 
 impl Cycle {
     /// Every loop, in the order the picker lists them.
-    pub const ALL: [Cycle; 9] = [
+    pub const ALL: [Cycle; 13] = [
         Cycle::Pulse,
         Cycle::Heartbeat,
         Cycle::Float,
@@ -209,6 +273,10 @@ impl Cycle {
         Cycle::Spin,
         Cycle::Flicker,
         Cycle::Breathe,
+        Cycle::Bounce,
+        Cycle::Shake,
+        Cycle::Swing,
+        Cycle::Glow,
     ];
 
     /// The loop's name in documents and the API.
@@ -223,6 +291,10 @@ impl Cycle {
             Cycle::Spin => "spin",
             Cycle::Flicker => "flicker",
             Cycle::Breathe => "breathe",
+            Cycle::Bounce => "bounce",
+            Cycle::Shake => "shake",
+            Cycle::Swing => "swing",
+            Cycle::Glow => "glow",
         }
     }
 
@@ -271,6 +343,152 @@ impl Cycle {
             Cycle::Breathe => {
                 pose.opacity = (1.0 - 0.35 * a * (0.5 - 0.5 * turn.cos())).clamp(0.0, 1.0);
             }
+            Cycle::Bounce => {
+                let hop = (lap * std::f64::consts::PI).sin().abs();
+                pose.dy = -0.05 * a * hop;
+                pose.stretch_y = 1.0 - 0.08 * a * (1.0 - hop);
+                pose.stretch_x = 1.0 + 0.06 * a * (1.0 - hop);
+            }
+            Cycle::Shake => {
+                pose.dx = 0.018 * a * (turn * 3.0).sin();
+                pose.dy = 0.008 * a * (turn * 5.0).cos();
+                pose.rotation = 2.0 * a * (turn * 3.0).cos();
+            }
+            Cycle::Swing => {
+                pose.rotation = 12.0 * a * turn.sin();
+            }
+            Cycle::Glow => {
+                pose.scale = 1.0 + 0.045 * a * (0.5 - 0.5 * turn.cos());
+                pose.opacity = (1.0 - 0.14 * a * (0.5 + 0.5 * turn.cos())).clamp(0.0, 1.0);
+            }
+        }
+        pose
+    }
+}
+
+/// Easing curve selector for In / Out / Loop motion timing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, Default)]
+pub enum MotionEase {
+    /// Constant velocity (matches native Move curves directly).
+    #[default]
+    Linear,
+    /// Starts slow, accelerates.
+    EaseIn,
+    /// Starts fast, decelerates smoothly.
+    EaseOut,
+    /// Smooth acceleration and deceleration.
+    EaseInOut,
+    /// Spring overshoot.
+    Elastic,
+    /// Bouncing settle.
+    Bounce,
+}
+
+impl MotionEase {
+    /// Evaluates normalized progress `t in 0..=1`.
+    pub fn apply(self, t: f64) -> f64 {
+        let t = t.clamp(0.0, 1.0);
+        match self {
+            MotionEase::Linear => t,
+            MotionEase::EaseIn => t * t * t,
+            MotionEase::EaseOut => 1.0 - (1.0 - t).powi(3),
+            MotionEase::EaseInOut => {
+                if t < 0.5 {
+                    4.0 * t * t * t
+                } else {
+                    1.0 - (-2.0 * t + 2.0).powi(3) / 2.0
+                }
+            }
+            MotionEase::Elastic => elastic_out(t),
+            MotionEase::Bounce => {
+                if t < 1.0 / 2.75 {
+                    7.5625 * t * t
+                } else if t < 2.0 / 2.75 {
+                    let u = t - 1.5 / 2.75;
+                    7.5625 * u * u + 0.75
+                } else if t < 2.5 / 2.75 {
+                    let u = t - 2.25 / 2.75;
+                    7.5625 * u * u + 0.9375
+                } else {
+                    let u = t - 2.625 / 2.75;
+                    7.5625 * u * u + 0.984375
+                }
+            }
+        }
+    }
+
+    /// Name used in project files and the API.
+    pub fn name(self) -> &'static str {
+        match self {
+            MotionEase::Linear => "linear",
+            MotionEase::EaseIn => "ease-in",
+            MotionEase::EaseOut => "ease-out",
+            MotionEase::EaseInOut => "ease-in-out",
+            MotionEase::Elastic => "elastic",
+            MotionEase::Bounce => "bounce",
+        }
+    }
+
+    /// Parses an easing name; falls back to `Linear` when unrecognized.
+    pub fn parse(name: &str) -> MotionEase {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "ease-in" | "easein" => MotionEase::EaseIn,
+            "ease-out" | "easeout" => MotionEase::EaseOut,
+            "ease-in-out" | "easeinout" | "ease" => MotionEase::EaseInOut,
+            "elastic" => MotionEase::Elastic,
+            "bounce" => MotionEase::Bounce,
+            _ => MotionEase::Linear,
+        }
+    }
+}
+
+/// Per-phase inspector controls for Enter, Exit, or Loop animations.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct MotionOpts {
+    /// Start delay in seconds (`0.0..=5.0`).
+    pub delay: f64,
+    /// Playback speed multiplier (`0.2..=4.0`, default `1.0`).
+    pub speed: f64,
+    /// Effect intensity multiplier (`0.0..=3.0`, default `1.0`).
+    pub intensity: f64,
+    /// Direction angle offset in degrees or sign (`-180.0..=180.0`, default `0.0`).
+    pub direction: f64,
+    /// Easing curve applied to the normalized progress.
+    pub easing: MotionEase,
+    /// Optional finite loop count (`None` = infinite loop).
+    pub loop_count: Option<u32>,
+}
+
+impl Default for MotionOpts {
+    fn default() -> Self {
+        Self {
+            delay: 0.0,
+            speed: 1.0,
+            intensity: 1.0,
+            direction: 0.0,
+            easing: MotionEase::Linear,
+            loop_count: None,
+        }
+    }
+}
+
+impl MotionOpts {
+    fn scaled_pose(self, mut pose: Pose) -> Pose {
+        let k = self.intensity.clamp(0.0, 3.0);
+        if (k - 1.0).abs() > 1e-4 {
+            pose.dx *= k;
+            pose.dy *= k;
+            pose.rotation *= k;
+            pose.scale = (1.0 + (pose.scale - 1.0) * k).max(0.0);
+            pose.stretch_x = (1.0 + (pose.stretch_x - 1.0) * k).max(0.001);
+            pose.stretch_y = (1.0 + (pose.stretch_y - 1.0) * k).max(0.001);
+            pose.opacity = (1.0 - (1.0 - pose.opacity) * k).clamp(0.0, 1.0);
+        }
+        if self.direction.abs() > 1e-4 {
+            let (s, c) = self.direction.to_radians().sin_cos();
+            let (dx, dy) = (pose.dx, pose.dy);
+            pose.dx = dx * c - dy * s;
+            pose.dy = dx * s + dy * c;
         }
         pose
     }
@@ -305,6 +523,12 @@ pub struct Motion {
     pub exit: Option<Moving>,
     /// What it does all along.
     pub cycle: Option<Looping>,
+    /// Entrance timing/intensity/easing options.
+    pub enter_opts: MotionOpts,
+    /// Exit timing/intensity/easing options.
+    pub exit_opts: MotionOpts,
+    /// Loop timing/intensity/direction/count options.
+    pub cycle_opts: MotionOpts,
 }
 
 impl Motion {
@@ -315,12 +539,14 @@ impl Motion {
 
     /// The pose `local` seconds into a clip `length` seconds long. An
     /// entrance and an exit that would overlap on a short clip share it,
-    /// each shortened by the same factor.
+    /// each shortened by the same factor, and In/Loop/Out compose cleanly.
     pub fn pose_at(&self, local: f64, length: f64) -> Pose {
         let length = length.max(0.0);
         let local = local.clamp(0.0, length);
-        let enter = self.enter.map_or(0.0, |m| m.seconds.max(0.0));
-        let exit = self.exit.map_or(0.0, |m| m.seconds.max(0.0));
+        let enter_sp = self.enter_opts.speed.clamp(0.2, 4.0);
+        let exit_sp = self.exit_opts.speed.clamp(0.2, 4.0);
+        let enter = self.enter.map_or(0.0, |m| m.seconds.max(0.0) / enter_sp);
+        let exit = self.exit.map_or(0.0, |m| m.seconds.max(0.0) / exit_sp);
         let fit = if enter + exit > length && enter + exit > 0.0 {
             length / (enter + exit)
         } else {
@@ -328,21 +554,48 @@ impl Motion {
         };
         let mut pose = Pose::REST;
         if let Some(moving) = self.enter {
-            let span = enter * fit;
-            if span > 0.0 && local < span {
-                pose = pose.then(moving.kind.pose(local / span - 1.0));
+            let delay = self.enter_opts.delay.clamp(0.0, (length - 0.05).max(0.0));
+            let span = (enter * fit).min((length - delay).max(0.0));
+            if local < delay {
+                pose = pose.then(self.enter_opts.scaled_pose(moving.kind.pose(-1.0)));
+            } else if span > 0.0 && local - delay < span {
+                let raw_t = ((local - delay) / span).clamp(0.0, 1.0);
+                let eased = self.enter_opts.easing.apply(raw_t);
+                pose = pose.then(self.enter_opts.scaled_pose(moving.kind.pose(eased - 1.0)));
             }
         }
         if let Some(moving) = self.exit {
-            let span = exit * fit;
-            let left = length - local;
-            if span > 0.0 && left < span {
-                pose = pose.then(moving.kind.pose(1.0 - left / span));
+            let delay = self.exit_opts.delay.clamp(0.0, (length - 0.05).max(0.0));
+            let span = (exit * fit).min((length - delay).max(0.0));
+            let left = (length - delay) - local;
+            if span > 0.0 && left >= 0.0 && left < span {
+                let raw_t = (1.0 - left / span).clamp(0.0, 1.0);
+                let eased = self.exit_opts.easing.apply(raw_t);
+                pose = pose.then(self.exit_opts.scaled_pose(moving.kind.pose(eased)));
+            } else if left < 0.0 {
+                pose = pose.then(self.exit_opts.scaled_pose(moving.kind.pose(1.0)));
             }
         }
         if let Some(looping) = self.cycle {
-            let lap = looping.seconds.max(0.05);
-            pose = pose.then(looping.kind.pose(local / lap, looping.amount));
+            let delay = self.cycle_opts.delay.clamp(0.0, length);
+            if local >= delay {
+                let speed = self.cycle_opts.speed.clamp(0.2, 4.0);
+                let lap = (looping.seconds / speed).max(0.05);
+                let elapsed = local - delay;
+                let dir = if self.cycle_opts.direction < 0.0 { -1.0 } else { 1.0 };
+                let phase = (elapsed / lap) * dir;
+                let within_count = match self.cycle_opts.loop_count {
+                    Some(max_loops) if max_loops > 0 => (elapsed / lap) < f64::from(max_loops),
+                    _ => true,
+                };
+                if within_count {
+                    pose = pose.then(
+                        self.cycle_opts.scaled_pose(
+                            looping.kind.pose(phase, looping.amount * self.cycle_opts.intensity),
+                        ),
+                    );
+                }
+            }
         }
         pose
     }
@@ -499,6 +752,7 @@ mod tests {
                 seconds: 0.5,
             }),
             cycle: None,
+            ..Default::default()
         };
         assert!(close(motion.pose_at(0.0, 4.0).opacity, 0.0));
         assert!(close(motion.pose_at(0.25, 4.0).opacity, 0.5));
@@ -519,6 +773,7 @@ mod tests {
                 seconds: 1.0,
             }),
             cycle: None,
+            ..Default::default()
         };
         // One second long: each gets half, so the middle is at rest.
         assert!(close(motion.pose_at(0.5, 1.0).opacity, 1.0));
@@ -557,6 +812,7 @@ mod tests {
                 seconds: 1.0,
             }),
             cycle: None,
+            ..Default::default()
         });
         // Its first frame is a whole frame to the right; by a second in it is home.
         assert!(close(

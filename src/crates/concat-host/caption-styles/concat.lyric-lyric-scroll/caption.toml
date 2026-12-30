@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-lyric-scroll"
+name_key = "captionStyle.lyricLyricScroll"
+[caption.names]
+en = "Lyric Scroll"
+[caption.samples]
+en = "On the road\nthrough the night\ngoing home"
+fr = "Sur la route\ndans la nuit\nje rentre"
+ja = "夜道を\n進んで\n家に帰る"
+ur = "رات کے سفر میں\nگھر کی طرف\nچل پڑا"
+zh-Hans = "踏上归途\n穿过夜色\n回家"
+
+[layout]
+chars_per_line = 24
+lines = 3
+words_per_line = 3
+max_seconds = 6.00
+
+[look]
+font_family = "Segoe UI"
+font_weight = 700
+case = "original"
+size = 0.86
+color = "#f8f8ff"
+line_height = 1.28
+shadow = true
+
+[words.upcoming]
+opacity = 0.52
+[words.spoken]
+color = "#ffffff"
+scale = 1.04
+[words.said]
+color = "#f8f8ff"
+opacity = 0.65
+[words.other_line]
+opacity = 0.76
+[motion]
+kind = "rise"
+seconds = 0.26

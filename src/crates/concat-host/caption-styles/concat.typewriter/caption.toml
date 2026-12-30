@@ -1,0 +1,45 @@
+# Monospace terminal typewriter: upcoming words stay hidden until spoken,
+# typing onto a dark slate card with a crisp green cursor highlight.
+format = 1
+
+[caption]
+id = "concat.typewriter"
+name_key = "captionStyle.typewriter"
+[caption.names]
+en = "Typewriter"
+
+[caption.samples]
+en = "words appear\none keystroke"
+fr = "les mots tapent\nun à un"
+ja = "一文字ずつ\nタイプ表示"
+ur = "الفاظ ایک ایک\nکر کے لکھے جائیں"
+"zh-Hans" = "文字随敲击\n逐个出现"
+
+[layout]
+chars_per_line = 30
+lines = 2
+max_seconds = 4.5
+
+[look]
+font_family = "Google Sans Code"
+font_weight = 400
+size = 0.88
+color = "#d9ffe0"
+shadow = false
+plate = "#0b1215cc"
+plate_radius = 0.18
+line_height = 1.32
+
+[words.upcoming]
+opacity = 0.0
+
+[words.spoken]
+color = "#4ade80"
+font_weight = 700
+
+[words.said]
+color = "#e6edf3"
+
+[motion]
+kind = "fade"
+seconds = 0.08

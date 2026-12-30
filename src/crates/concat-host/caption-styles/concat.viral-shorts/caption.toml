@@ -1,0 +1,47 @@
+format = 1
+
+[caption]
+id = "concat.viral-shorts"
+name_key = "captionStyle.viralShorts"
+[caption.names]
+en = "Viral Shorts"
+
+[caption.samples]
+en = "STOP SCROLLING\nWATCH THIS"
+fr = "ARRÊTEZ TOUT\nREGARDEZ ÇA"
+ja = "スクロールを止めて\nこれを見て"
+ur = "رک جائیں\nیہ دیکھیں"
+"zh-Hans" = "停下来\n快看这个"
+
+[layout]
+chars_per_line = 22
+lines = 1
+words_per_line = 3
+max_seconds = 2.2
+
+[look]
+font_family = "Archivo Black"
+font_weight = 400
+size = 1.24
+color = "#ffffff"
+case = "upper"
+outline = "#000000"
+outline_width = 0.009
+shadow = true
+
+[words.spoken]
+color = "#ffe600"
+scale = 1.2
+
+[words.keyword]
+color = "#ff3b5c"
+
+[motion]
+kind = "elastic"
+seconds = 0.22
+intensity = 1.15
+easing = "spring"
+
+[variety]
+spoken_colors = ["#ffe600", "#00f5d4", "#ff5ca8"]
+order = "sequence"

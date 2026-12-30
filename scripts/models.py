@@ -47,6 +47,8 @@ TABLES = {
     "parakeet": CRATES / "concat-speech" / "src" / "parakeet.rs",
     "kokoro": CRATES / "concat-speech" / "src" / "kokoro" / "mod.rs",
     "pocket": CRATES / "concat-speech" / "src" / "pocket.rs",
+    "omnivoice": CRATES / "concat-speech" / "src" / "omnivoice.rs",
+    "piper-te": CRATES / "concat-speech" / "src" / "piper_te.rs",
 }
 
 # The bundles a release publishes, as build-app.yml and mobile.yml name
@@ -385,10 +387,38 @@ def release_manifest(version: str, tag: str, bundles: pathlib.Path | None) -> di
     }
 
 
+def inventory(root: pathlib.Path, models: list[dict]) -> list[dict]:
+    """Check installed weights offline, including files renamed by the engine."""
+    if not root.is_dir():
+        raise NotADirectoryError(root)
+    sizes = {m["bytes"] for m in models}
+    names = {m["file"] for m in models}
+    found = {}
+    seen = set()
+    for path in root.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        size = path.stat().st_size
+        if path.name in names:
+            seen.add(path.name)
+        if size in sizes:
+            found[(size, digest(path))] = str(path.relative_to(root))
+    rows = []
+    for model in models:
+        path = found.get((model["bytes"], model["sha256"]))
+        status = "verified" if path else "name-only" if model["file"] in seen else "missing"
+        rows.append(dict(id=model["id"], status=status, bytes=model["bytes"], path=path))
+    return rows
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="the table against the engine")
     sub = parser.add_subparsers(dest="command")
+
+    scan = sub.add_parser("inventory", help="verify cached model bytes offline")
+    scan.add_argument("root", type=pathlib.Path, help="directory containing downloaded models")
+    scan.add_argument("--family", help="limit comparison to one model family")
 
     fill = sub.add_parser("mirror", help="fill a mirror from upstream")
     fill.add_argument("--out", type=pathlib.Path, required=True)
@@ -401,6 +431,14 @@ def main() -> int:
     emit.add_argument("--out", type=pathlib.Path)
 
     args = parser.parse_args()
+    if args.command == "inventory":
+        models = [m for m in table()["model"] if not args.family or m["family"] == args.family]
+        if not models or not args.root.is_dir():
+            parser.error("choose an existing directory and a known model family")
+        rows = inventory(args.root, models)
+        missing = sum(r["bytes"] for r in rows if r["status"] != "verified")
+        print(json.dumps(dict(models=rows, unverified_bytes=missing), indent=2))
+        return int(any(r["status"] == "name-only" for r in rows))
     if args.command == "mirror":
         return mirror(args.out, args.only)
     if args.command == "release-manifest":

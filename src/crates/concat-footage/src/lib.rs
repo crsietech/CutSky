@@ -21,17 +21,21 @@
 //! planning from it is not, and can follow a slider as it is dragged.
 
 pub mod beat_edit;
+pub mod diarize;
 pub mod edits;
 pub mod fillers;
 pub mod moments;
+pub mod multicam;
 pub mod pauses;
 pub mod people;
 pub mod picture;
 pub mod reframe;
 pub mod shots;
+pub mod smart_edit;
 pub mod sound;
 pub mod store;
 #[cfg(test)]
 mod synthetic;
+pub mod tracking;
 pub mod transcript;
 pub mod words;

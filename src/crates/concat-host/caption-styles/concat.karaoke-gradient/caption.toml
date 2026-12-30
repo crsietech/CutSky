@@ -1,0 +1,56 @@
+format = 1
+
+[caption]
+id = "concat.karaoke-gradient"
+name_key = "captionStyle.karaokeGradient"
+[caption.names]
+en = "Karaoke Gradient"
+
+[caption.samples]
+en = "Sing every word\nin glowing color"
+fr = "Chantez chaque mot\nen couleur vive"
+ja = "鮮やかな色で\n一語ずつ歌おう"
+ur = "ہر لفظ گائیں\nروشن رنگوں میں"
+"zh-Hans" = "用绚丽色彩\n唱出每个词"
+
+[layout]
+chars_per_line = 30
+lines = 2
+max_seconds = 4.5
+
+[look]
+font_family = "Montserrat"
+font_weight = 800
+size = 1.08
+color = "#f8fafc"
+case = "original"
+outline = "#0b0b12"
+outline_width = 0.005
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.35
+
+[words.spoken]
+color = "#fb7185"
+scale = 1.08
+
+[words.said]
+color = "#fde047"
+
+[words.keyword]
+color = "#38bdf8"
+
+[words.other_line]
+opacity = 0.4
+
+[motion]
+kind = "color-fill"
+seconds = 0.22
+intensity = 1.0
+easing = "ease-out"
+
+[variety]
+spoken_colors = ["#fb7185", "#fb923c", "#facc15", "#4ade80", "#38bdf8"]
+order = "sequence"

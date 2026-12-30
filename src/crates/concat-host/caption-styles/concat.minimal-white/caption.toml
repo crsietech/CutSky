@@ -1,0 +1,44 @@
+format = 1
+
+[caption]
+id = "concat.minimal-white"
+name_key = "captionStyle.minimalWhite"
+[caption.names]
+en = "Minimal White"
+
+[caption.samples]
+en = "Clean quiet words\nthat stay clear"
+fr = "Des mots simples\net limpides"
+ja = "静かで読みやすい\n白い字幕"
+ur = "صاف اور سادہ\nواضح الفاظ"
+"zh-Hans" = "纯净安静的\n清晰文字"
+
+[layout]
+chars_per_line = 38
+lines = 2
+max_seconds = 4.5
+
+[look]
+font_family = "Inter"
+font_weight = 600
+size = 0.88
+color = "#ffffff"
+case = "original"
+shadow = true
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.55
+
+[words.spoken]
+color = "#ffffff"
+scale = 1.02
+
+[words.other_line]
+opacity = 0.6
+
+[motion]
+kind = "fade"
+seconds = 0.2
+intensity = 1.0
+easing = "ease-out"

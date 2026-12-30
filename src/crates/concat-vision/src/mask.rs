@@ -119,6 +119,19 @@ impl Mask {
         (top * (1.0 - fy) + bottom * fy) / 255.0
     }
 
+    /// Fade inward by weighting existing coverage with local coverage.
+    /// Multiplication keeps holes and erased pixels transparent.
+    pub(crate) fn feather_inside(&self, radius: f32) -> Mask {
+        if radius <= 0.0 {
+            return self.clone();
+        }
+        let mut soft = self.blurred(radius.max(1.0));
+        for (alpha, &original) in soft.data.iter_mut().zip(&self.data) {
+            *alpha = ((u16::from(*alpha) * u16::from(original) + 127) / 255) as u8;
+        }
+        soft
+    }
+
     /// The mask softened: three box blurs of `radius` pixels, which is a
     /// gaussian to the eye at a fraction of the cost. Zero is the mask
     /// itself.
@@ -232,6 +245,24 @@ mod tests {
         assert!(mask.sample(0.125, 0.25).abs() < 1e-6);
         // Halfway between two pixels is halfway between their values.
         assert!((mask.sample(0.75, 0.25) - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn feather_only_fades_inside_the_selection() {
+        let mut mask = Mask::filled(40, 5, 255);
+        for row in mask.bytes_mut().chunks_exact_mut(40) {
+            row[..8].fill(0);
+            row[8] = 160;
+            row[30] = 0;
+        }
+        assert_eq!(mask.feather_inside(0.0).bytes(), mask.bytes());
+        for radius in [0.2, 1.0, 3.0] {
+            let soft = mask.feather_inside(radius);
+            assert!(soft.bytes().iter().zip(mask.bytes()).all(|(a, b)| a <= b));
+            assert!(soft.at(8, 2) < 160 && soft.at(9, 2) < 255);
+            assert_eq!(soft.at(19, 2), 255);
+            assert!(soft.at(29, 2) < 255);
+        }
     }
 
     #[test]

@@ -35,6 +35,7 @@ const HEBREW_FALLBACK: &[u8] = concat_text::NOTO_SANS_HEBREW;
 const DEVANAGARI_FALLBACK: &[u8] = concat_text::NOTO_SANS_DEVANAGARI;
 const BENGALI_FALLBACK: &[u8] = concat_text::NOTO_SANS_BENGALI;
 const THAI_FALLBACK: &[u8] = concat_text::NOTO_SANS_THAI;
+const TELUGU_FALLBACK: &[u8] = concat_text::NOTO_SANS_TELUGU;
 
 /// A face the window falls back on, and the fallback lists it goes on: a
 /// script, and the locales fontique keeps a list of its own for under it
@@ -49,7 +50,7 @@ struct Fallback {
 /// a list of its own for - Simplified Chinese is the default, and Taiwan,
 /// Hong Kong, Macau and Singapore, Japanese and Korean each have one - and
 /// Arabic under Persian's and Urdu's as well as its default, Arabic's.
-const FALLBACKS: [Fallback; 6] = [
+const FALLBACKS: [Fallback; 7] = [
     Fallback {
         face: CJK_FALLBACK,
         family: "Noto Sans CJK SC",
@@ -88,6 +89,11 @@ const FALLBACKS: [Fallback; 6] = [
         face: THAI_FALLBACK,
         family: "Noto Sans Thai",
         scripts: &[("Thai", &[""])],
+    },
+    Fallback {
+        face: TELUGU_FALLBACK,
+        family: "Noto Sans Telugu",
+        scripts: &[("Telu", &[""])],
     },
 ];
 
@@ -222,6 +228,7 @@ mod tests {
             ("Deva", Some("hi"), "Noto Sans Devanagari"),
             ("Beng", Some("bn"), "Noto Sans Bengali"),
             ("Thai", Some("th"), "Noto Sans Thai"),
+            ("Telu", Some("te"), "Noto Sans Telugu"),
         ] {
             let script: Script = script.parse().expect("a script");
             let language = locale.and_then(|locale| Language::parse(locale).ok());

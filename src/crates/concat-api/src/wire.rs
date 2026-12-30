@@ -576,6 +576,31 @@ pub struct ClipLoop {
     pub amount: f64,
 }
 
+/// Inspector timing/intensity/direction/easing/count options for a motion phase.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionOpts {
+    /// Start delay in seconds.
+    #[serde(default)]
+    pub delay: f64,
+    /// Playback speed multiplier.
+    #[serde(default = "one")]
+    pub speed: f64,
+    /// Effect intensity multiplier.
+    #[serde(default = "one")]
+    pub intensity: f64,
+    /// Direction angle offset in degrees.
+    #[serde(default)]
+    pub direction: f64,
+    /// Named easing curve.
+    #[serde(default)]
+    pub easing: Option<String>,
+    /// Optional finite loop count (`None` = infinite).
+    #[serde(default)]
+    pub loop_count: Option<u32>,
+}
+
 /// A clip's entrance, exit and loop.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
@@ -590,6 +615,15 @@ pub struct ClipMotion {
     /// What it does all along.
     #[serde(default, rename = "loop")]
     pub repeat: Option<ClipLoop>,
+    /// Entrance timing/intensity/easing options.
+    #[serde(default)]
+    pub enter_opts: Option<MotionOpts>,
+    /// Exit timing/intensity/easing options.
+    #[serde(default)]
+    pub exit_opts: Option<MotionOpts>,
+    /// Loop timing/intensity/direction/count options.
+    #[serde(default)]
+    pub repeat_opts: Option<MotionOpts>,
 }
 
 /// Which shape a mask keeps.
@@ -908,15 +942,40 @@ pub struct WordLooks {
     pub variety: Option<WordVariety>,
 }
 
-/// How the spoken word comes in.
+/// How the spoken word comes in (and optionally exits).
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WordMotion {
-    /// "pop", "bounce", "rise" or "fade".
+    /// "pop", "bounce", "rise", "fade", "scale-zoom", "slide", "elastic",
+    /// "shake", "rotate", "blur-reveal", "typewriter", "glow-pulse",
+    /// "color-fill", or "letter-by-letter".
     pub kind: String,
     /// How long it takes, from the word's start.
     pub seconds: f64,
+    /// Amplitude multiplier (`0.1..=3.0`, default `1.0`).
+    #[serde(default = "default_motion_intensity")]
+    pub intensity: f64,
+    /// Optional start delay in seconds (`0.0..=2.0`, default `0.0`).
+    #[serde(default)]
+    pub delay: f64,
+    /// Easing curve: "linear", "ease-in", "ease-out", "ease", or "spring".
+    #[serde(default = "default_motion_easing")]
+    pub easing: String,
+    /// Optional exit animation slug.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_kind: Option<String>,
+    /// Exit duration in seconds.
+    #[serde(default)]
+    pub exit_seconds: f64,
+}
+
+fn default_motion_intensity() -> f64 {
+    1.0
+}
+
+fn default_motion_easing() -> String {
+    "ease-out".to_owned()
 }
 
 /// Spoken colours the captions of a lane take one after another.
@@ -965,15 +1024,20 @@ impl WordLooks {
             keyword: WordLook::of(&looks.keyword),
             other_line: WordLook::of(&looks.other_line),
             motion: looks.motion.as_ref().map(|motion| WordMotion {
-                kind: match &motion.kind {
-                    m::WordMotionKind::Pop => "pop",
-                    m::WordMotionKind::Bounce => "bounce",
-                    m::WordMotionKind::Rise => "rise",
-                    m::WordMotionKind::Fade => "fade",
-                    m::WordMotionKind::Unknown(_) => "unknown",
+                kind: motion.kind.as_str().to_owned(),
+                seconds: motion.seconds,
+                intensity: motion.intensity,
+                delay: motion.delay,
+                easing: match &motion.easing {
+                    m::MotionEasing::Linear => "linear",
+                    m::MotionEasing::EaseIn => "ease-in",
+                    m::MotionEasing::EaseOut | m::MotionEasing::Unknown(_) => "ease-out",
+                    m::MotionEasing::Ease => "ease",
+                    m::MotionEasing::Spring => "spring",
                 }
                 .to_owned(),
-                seconds: motion.seconds,
+                exit_kind: motion.exit_kind.as_ref().map(|k| k.as_str().to_owned()),
+                exit_seconds: motion.exit_seconds,
             }),
             variety: looks.variety.as_ref().map(|variety| WordVariety {
                 colors: variety.colors.iter().copied().map(hex).collect(),
@@ -998,20 +1062,53 @@ impl WordLooks {
                 .motion
                 .as_ref()
                 .map(|motion| {
-                    let kind = match motion.kind.as_str() {
-                        "pop" => m::WordMotionKind::Pop,
-                        "bounce" => m::WordMotionKind::Bounce,
-                        "rise" => m::WordMotionKind::Rise,
-                        "fade" => m::WordMotionKind::Fade,
+                    let kind = m::WordMotionKind::parse(&motion.kind).ok_or_else(|| {
+                        format!(
+                            "{:?} is not a supported motion kind",
+                            motion.kind
+                        )
+                    })?;
+                    let easing = match motion.easing.as_str() {
+                        "linear" => m::MotionEasing::Linear,
+                        "ease-in" => m::MotionEasing::EaseIn,
+                        "" | "ease-out" => m::MotionEasing::EaseOut,
+                        "ease" => m::MotionEasing::Ease,
+                        "spring" | "elastic" => m::MotionEasing::Spring,
                         other => {
                             return Err(format!(
-                                "{other:?} is no motion: pop, bounce, rise or fade"
+                                "{other:?} is not an easing: linear, ease-in, ease-out, ease or spring"
                             ));
                         }
                     };
+                    let exit_kind = motion
+                        .exit_kind
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(|s| {
+                            m::WordMotionKind::parse(s)
+                                .ok_or_else(|| format!("{s:?} is not a supported exit motion kind"))
+                        })
+                        .transpose()?;
                     Ok(m::WordMotion {
                         kind,
-                        seconds: motion.seconds,
+                        seconds: motion.seconds.clamp(0.0, 5.0),
+                        intensity: if motion.intensity.is_finite() {
+                            motion.intensity.clamp(0.1, 3.0)
+                        } else {
+                            1.0
+                        },
+                        delay: if motion.delay.is_finite() {
+                            motion.delay.clamp(0.0, 2.0)
+                        } else {
+                            0.0
+                        },
+                        easing,
+                        exit_kind,
+                        exit_seconds: if motion.exit_seconds.is_finite() {
+                            motion.exit_seconds.clamp(0.0, 2.0)
+                        } else {
+                            0.0
+                        },
                     })
                 })
                 .transpose()?,
@@ -2464,6 +2561,21 @@ fn motion(motion: &ClipMotion) -> Result<m::Motion, String> {
             len: length(m.seconds, "a move's seconds")?,
         })
     };
+    let opts = |o: Option<&MotionOpts>| -> m::MotionOpts {
+        o.map(|v| m::MotionOpts {
+            delay: v.delay.clamp(0.0, 5.0),
+            speed: v.speed.clamp(0.2, 4.0),
+            intensity: v.intensity.clamp(0.0, 3.0),
+            direction: v.direction.clamp(-180.0, 180.0),
+            easing: v
+                .easing
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "ease-out".to_owned()),
+            loop_count: v.loop_count,
+        })
+        .unwrap_or_default()
+    };
     Ok(m::Motion {
         enter: motion.enter.as_ref().map(moving).transpose()?,
         exit: motion.exit.as_ref().map(moving).transpose()?,
@@ -2478,6 +2590,9 @@ fn motion(motion: &ClipMotion) -> Result<m::Motion, String> {
                 })
             })
             .transpose()?,
+        enter_opts: opts(motion.enter_opts.as_ref()),
+        exit_opts: opts(motion.exit_opts.as_ref()),
+        repeat_opts: opts(motion.repeat_opts.as_ref()),
     })
 }
 
@@ -2654,6 +2769,7 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
             .volume
             .map(|v| finite(v, "volume").map(|v| v.max(0.0)))
             .transpose()?,
+        ..Default::default()
     })
 }
 

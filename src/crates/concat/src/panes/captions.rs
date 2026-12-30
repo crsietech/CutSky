@@ -182,6 +182,11 @@ pub struct CaptionsPane {
     pub open: bool,
     /// The library's Captions page is up, on a desk.
     pub shown: bool,
+    /// Selected category filter tab in the style grid (0 = All, 1 = Lyrics,
+    /// 2 = Trending, 3 = Gaming, 4 = Aesthetic, 5 = Classic, 6 = Custom).
+    pub style_category: usize,
+    /// Live search query filtering caption & lyrics template cards.
+    pub style_search: String,
     /// "Use Sample Voice": the words come from [`Self::clip`]'s sound
     /// when on, from [`Self::text`] when off.
     pub from_voice: bool,
@@ -246,6 +251,12 @@ pub struct CaptionsPane {
 }
 
 impl CaptionsPane {
+    pub(crate) fn activity_fraction(&self) -> f32 {
+        let windows = self.subject.as_ref().map_or(0.0, |subject| subject.windows);
+        let (before, share) = within(self.windows_done, windows, self.windows_all);
+        before + share * self.pace.floor
+    }
+
     /// Applies one message. The studio is the rest of the window; while
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: CaptionsMsg, studio: &mut Studio) {
@@ -352,8 +363,14 @@ impl CaptionsPane {
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
-                        let lines: Vec<Heard> =
-                            in_split(segments, layout).into_iter().map(heard).collect();
+                        // Preserve vocal phrase boundaries for lyrics, including
+                        // instrumental gaps between consecutive sung lines.
+                        let phrases = if picked_style(studio).is_some_and(|s| s.category() == "lyrics") {
+                            segments.into_iter().flat_map(|line| in_split(vec![line], layout)).collect()
+                        } else {
+                            in_split(segments, layout)
+                        };
+                        let lines: Vec<Heard> = phrases.into_iter().map(heard).collect();
                         let cues = heard_cues(&lines, subject.clip, subject.start, subject.speed);
                         log::info!(
                             "captions: heard {} captions in the clip at {:.2} s",
@@ -569,7 +586,7 @@ impl CaptionsPane {
         let mut unread = None;
         for path in paths {
             let name = crate::studio::file_name_of(&path.to_string_lossy());
-            let cues = match read_subtitles(path) {
+            let cues = match read_timed_subtitles(path) {
                 Ok(cues) => cues,
                 Err(error) => {
                     log::warn!(
@@ -589,7 +606,13 @@ impl CaptionsPane {
                 .iter()
                 .filter(|cue| !cue.text.trim().is_empty())
                 .count();
-            let placed = srt_commands(cues, look, base.as_ref());
+            let placed: Vec<Command> = place_captions(
+                concat_host::srt::to_timed_captions(cues),
+                look,
+                base.as_ref(),
+            )
+            .into_iter()
+            .collect();
             if placed.is_empty() {
                 log::info!("captions: {name} has no subtitles in it; nothing placed from it");
                 continue;
@@ -653,7 +676,14 @@ impl CaptionsPane {
         let title = t("captions.saveCaptionsAs");
         let family = t("captions.subRipSubtitles");
         crate::host::after_dialog(
-            move || crate::platform::save_file(&title, &folder, &name, (family.as_str(), &["srt"])),
+            move || {
+                crate::platform::save_file(
+                    &title,
+                    &folder,
+                    &name,
+                    (family.as_str(), &["srt", "vtt", "lrc", "ass"]),
+                )
+            },
             |studio, _, _, path| {
                 studio.handle(Msg::Captions(CaptionsMsg::ExportTo {
                     path,
@@ -687,7 +717,7 @@ impl CaptionsPane {
             studio.notify(&t("captions.noCaptionsToExport"), false);
             return;
         };
-        if let Err(error) = std::fs::write(path, srt::write(&cues)) {
+        if let Err(error) = std::fs::write(path, srt::write_for_path(path, &cues)) {
             log::warn!(
                 "captions: writing the subtitles to {} failed: {error}; nothing was exported",
                 crate::studio::file_name_of(&path.to_string_lossy())
@@ -1158,7 +1188,10 @@ pub fn language_at(index: i32) -> Option<String> {
 fn ask_import() {
     crate::host::pick_files_then(
         t("captions.chooseSubtitleFiles"),
-        Some((t("captions.subRipSubtitles"), &["srt"])),
+        Some((
+            t("captions.subRipSubtitles"),
+            &["srt", "vtt", "lrc", "ass", "ssa"],
+        )),
         |studio, _, _, paths| {
             if !paths.is_empty() {
                 studio.handle(Msg::Captions(CaptionsMsg::ImportFrom(paths)));
@@ -1175,7 +1208,7 @@ const MOST_SUBTITLES: u64 = 16 * 1024 * 1024;
 /// The cues in the subtitle file at `path`, whatever encoding it was saved
 /// in (see `srt::decode`); the system's error when it will not read, and a
 /// file larger than [`MOST_SUBTITLES`] is one too large.
-fn read_subtitles(path: &Path) -> std::io::Result<Vec<srt::Cue>> {
+fn read_timed_subtitles(path: &Path) -> std::io::Result<Vec<concat_host::srt::TimedCue>> {
     use std::io::Read;
     let file = std::fs::File::open(path)?;
     let too_large = || std::io::Error::from(std::io::ErrorKind::FileTooLarge);
@@ -1187,7 +1220,18 @@ fn read_subtitles(path: &Path) -> std::io::Result<Vec<srt::Cue>> {
     if bytes.len() as u64 > MOST_SUBTITLES {
         return Err(too_large());
     }
-    Ok(srt::parse(&srt::decode(&bytes)))
+    Ok(concat_host::srt::parse_any_timed(&srt::decode(&bytes)))
+}
+
+fn read_subtitles(path: &Path) -> std::io::Result<Vec<srt::Cue>> {
+    Ok(read_timed_subtitles(path)?
+        .into_iter()
+        .map(|c| srt::Cue {
+            start: c.start,
+            end: c.end,
+            text: c.text,
+        })
+        .collect())
 }
 
 /// `chosen` as a subtitle file's name: as it is when its extension is
@@ -1195,10 +1239,11 @@ fn read_subtitles(path: &Path) -> std::io::Result<Vec<srt::Cue>> {
 /// so "Episode 1.final" is written as "Episode 1.final.srt" rather than
 /// losing what came after its last dot.
 fn srt_path(chosen: &Path) -> PathBuf {
-    if chosen
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("srt"))
-    {
+    if chosen.extension().is_some_and(|extension| {
+        ["srt", "vtt", "lrc", "ass", "ssa"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    }) {
         return chosen.to_path_buf();
     }
     let mut name = chosen.as_os_str().to_os_string();
@@ -1472,6 +1517,11 @@ fn caption_layout(studio: &Studio, row: usize) -> Layout {
         1 => Layout::SHORT,
         2 => Layout::TWO_LINES,
         3 => Layout::ONE_WORD,
+        4 => Layout { chars_per_line: 32, lines: 1, words_per_line: Some(2), max_seconds: 3.0 },
+        5 => Layout { chars_per_line: 34, lines: 1, words_per_line: Some(3), max_seconds: 3.5 },
+        6 => Layout { chars_per_line: 40, lines: 1, words_per_line: Some(4), max_seconds: 4.0 },
+        7 => Layout { chars_per_line: 48, lines: 2, words_per_line: Some(6), max_seconds: 5.5 },
+        8 => Layout { chars_per_line: 56, lines: 2, words_per_line: Some(8), max_seconds: 6.5 },
         _ => return base,
     };
     base.with(LayoutChange::of(over))

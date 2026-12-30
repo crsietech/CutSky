@@ -315,6 +315,21 @@ impl Session {
         gesture: Option<&str>,
         command: &Command,
     ) -> Result<Change, String> {
+        self.apply_step(gesture, command, true)
+    }
+
+    /// Append a dependent edit to the current undo group. Each command
+    /// sees the IDs created by earlier commands in the same group.
+    pub fn apply_grouped(&mut self, name: &str, command: &Command) -> Result<Change, String> {
+        self.apply_step(Some(name), command, false)
+    }
+
+    fn apply_step(
+        &mut self,
+        gesture: Option<&str>,
+        command: &Command,
+        replace_previous: bool,
+    ) -> Result<Change, String> {
         // A move of a gesture already under way is made on the document
         // as it was when the gesture began, not on the last move: its
         // commands set values, and made one on another they kept what each
@@ -322,7 +337,7 @@ impl Session {
         // to make room, and dragged back up left it pushed, the lane
         // emptied behind it (#967). Taken back first, the step is made
         // again whole; a move the rules refuse puts it back.
-        let rebased = gesture.is_some_and(|name| {
+        let rebased = replace_previous && gesture.is_some_and(|name| {
             !self.history.can_redo()
                 && self.history.next_undo().is_some_and(|step| {
                     step.origin() == ORIGIN

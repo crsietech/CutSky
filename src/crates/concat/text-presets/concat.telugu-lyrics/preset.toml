@@ -1,0 +1,16 @@
+id = "concat.telugu-lyrics"
+name = "Telugu Lyrics"
+language = "Telugu"
+order = 54
+
+[style]
+content = "పాట సాహిత్యం"
+fontFamily = "Noto Sans Telugu"
+fontWeight = 400
+fontSize = 0.075
+color = "#fff6e5"
+background = "#0b0816b8"
+backgroundRadius = 0.35
+backgroundPaddingX = 0.025
+backgroundPaddingY = 0.012
+shadow = true

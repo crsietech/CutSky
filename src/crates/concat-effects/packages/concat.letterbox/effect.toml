@@ -1,0 +1,33 @@
+format = 2
+
+[effect]
+id = "concat.letterbox"
+name = "Cinematic Bars"
+version = 2
+kind = "effect"
+category = "Stylize"
+order = 48
+intensity = "height"
+aliases = ["letterbox", "black-bars", "cinematic-bars"]
+description = "Cinematic widescreen black bars top and bottom with adjustable height and edge feather."
+
+[[param]]
+key = "height"
+label = "Bar Height"
+min = 0
+max = 25
+default = 12
+step = 0.5
+unit = "%"
+
+[[param]]
+key = "feather"
+label = "Soft Edge"
+min = 0
+max = 5
+default = 0
+step = 0.1
+unit = "%"
+
+[wgsl]
+entry = "effect.wgsl"

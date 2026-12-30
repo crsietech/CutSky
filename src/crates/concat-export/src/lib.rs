@@ -374,6 +374,12 @@ pub struct ExportClip {
     /// black and for every other clip. See `Timeline::background_of`.
     #[serde(default)]
     pub backdrop: Option<ExportBackdrop>,
+    /// Pivot point (`[-0.5..=0.5, -0.5..=0.5]`), default `[0.0, 0.0]`.
+    #[serde(default)]
+    pub anchor: [f64; 2],
+    /// Optional loop wrap duration in seconds for animated GIF/WebP/APNG/Lottie stickers.
+    #[serde(default)]
+    pub loop_duration: Option<f64>,
 }
 
 /// A clip's background, resolved for drawing: the document's
@@ -484,6 +490,8 @@ impl ExportClip {
             highlighted: false,
             reveal_map: None,
             backdrop: None,
+            anchor: [0.0, 0.0],
+            loop_duration: None,
         }
     }
 }
@@ -3864,6 +3872,7 @@ mod tests {
                         len: long(1.0),
                     }),
                     repeat: None,
+                    ..Motion::default()
                 }),
                 ..ItemPatch::default()
             },

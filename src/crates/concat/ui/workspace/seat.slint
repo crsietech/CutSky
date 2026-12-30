@@ -225,6 +225,8 @@ export component Seat inherits Rectangle {
             has-picture: Editor.has-picture;
             clip-name: Editor.preview-clip-name;
             frame: Editor.preview-frame;
+            scopes-shown: Editor.scopes-shown;
+            scopes-image: Editor.scopes-image;
             see-through: Editor.see-through && !SourcePreview.open;
             stage-items: SourcePreview.open ? [] : Editor.stage-items;
             stage-guides: Editor.stage-guides;
@@ -305,6 +307,7 @@ export component Seat inherits Rectangle {
             audio-params: Editor.audio-params;
             adjust-params: Editor.adjust-params;
             adjust-set(key, value) => { Editor.adjust-set(key, value); }
+            adjust-reset => { Editor.adjust-reset(); }
             adjust-wheels: Editor.adjust-wheels;
             adjust-curves: Editor.adjust-curves;
             visual-wheels: Editor.visual-wheels;
@@ -316,6 +319,7 @@ export component Seat inherits Rectangle {
             chain-auto-colour(index, key) => { Editor.chain-auto-colour(index, key); }
             curve-point(entry, key, point, x, y) => { Editor.curve-point(entry, key, point, x, y); }
             curve-remove(entry, key, point) => { Editor.curve-remove(entry, key, point); }
+            curve-reset(entry, key) => { Editor.curve-reset(entry, key); }
             jump-token: Editor.inspector-jump-token;
             jump-tab: Editor.inspector-jump-tab;
             jump-section: Editor.inspector-jump-section;
@@ -324,6 +328,7 @@ export component Seat inherits Rectangle {
             chain-toggle(audio, index) => { Editor.chain-toggle(audio, index); }
             chain-move-by(audio, index, delta) => { Editor.chain-move-by(audio, index, delta); }
             chain-remove(audio, index) => { Editor.chain-remove(audio, index); }
+            chain-reset(audio, index) => { Editor.chain-reset(audio, index); }
             treatment-batch(id, on) => { Editor.treatment-batch(id, on); }
             chain-set-param(audio, index, key, value) => {
                 Editor.chain-set-param(audio, index, key, value);
@@ -342,6 +347,14 @@ export component Seat inherits Rectangle {
             clip-enhance-strength(strength) => { Editor.clip-enhance-strength(strength); }
             clip-enhance-preview => { Editor.clip-enhance-preview(); }
             clip-enhance-run => { Editor.clip-enhance-run(); }
+            clip-face-action(action, strength) => { Editor.clip-face-action(action, strength); }
+            apply-all-sections: Editor.apply-all-sections;
+            set-apply-all-sections(on) => { Editor.set-apply-all-sections(on); }
+            free-clip-position: Editor.free-clip-position;
+            set-free-clip-position(on) => { Editor.set-free-clip-position(on); }
+            clip-apply-retouch(clear, smooth, whitening, blemishes, even, plump, smile-lines, dark-circles, eye-contact) => {
+                Editor.clip-apply-retouch(clear, smooth, whitening, blemishes, even, plump, smile-lines, dark-circles, eye-contact);
+            }
             transition-remove => { Editor.transition-remove(); }
             transition-duration-set(seconds) => { Editor.transition-duration-set(seconds); }
             transition-param-set(key, value) => { Editor.transition-param-set(key, value); }
@@ -371,6 +384,7 @@ export component Seat inherits Rectangle {
             clip-set-colour(field, value) => { Editor.clip-set-colour(field, value); }
             clip-shape-colour(which, value) => { Editor.clip-shape-colour(which, value); }
             clip-commit => { Editor.clip-commit(); }
+            clip-reset(section) => { Editor.clip-reset(section); }
             font-families: Editor.font-families;
             import-font => { Editor.import-font(); }
             text-style-default => { Editor.text-style-default(); }

@@ -171,6 +171,206 @@ impl Studio {
         self.commit_pending = true;
         self.request_preview();
     }
+
+    /// Resets one inspector section of the selected clip(s) back to defaults
+    /// in a single undoable step.
+    pub fn clip_reset(&mut self, section: &str) {
+        self.flush_commit();
+        match section {
+            "mask" => {
+                self.mask_reset();
+                return;
+            }
+            "enhance" => {
+                self.clip_enhance_scale(0.0);
+                self.clip_enhance_strength(0.75);
+                self.clip_enhance_set(false);
+                return;
+            }
+            "crop" => {
+                self.crop_reset();
+                return;
+            }
+            "speed" => {
+                self.clip_set(ClipField::Speed, 1.0);
+                self.commit_now();
+                return;
+            }
+            _ => {}
+        }
+
+        let ids = match section {
+            "text-typography" | "text-stroke" | "text-layout" | "text-position" => {
+                self.style_targets()
+            }
+            "volume" if self.edit_targets().is_empty() => self.volume_targets(),
+            _ => self.edit_targets(),
+        };
+        if ids.is_empty() {
+            return;
+        }
+        self.commit_targets = ids.clone();
+        self.begin_echo();
+        for id in &ids {
+            let Some(clip) = self.clip(id) else {
+                continue;
+            };
+            let kind = self.kind(clip);
+            self.echo_edit(id, |clip| reset_item_section(clip, kind, section));
+        }
+        self.commit_now();
+    }
+}
+
+/// Resets `section` on `clip` back to its defaults in place on the echo.
+fn reset_item_section(clip: &mut Item, kind: Kind, section: &str) {
+    match section {
+        "transform" => {
+            clip.picture.offset_x = model::Animated::fixed(0.0);
+            clip.picture.offset_y = model::Animated::fixed(0.0);
+            clip.picture.scale = model::Animated::fixed(1.0);
+            clip.picture.rotation = model::Animated::fixed(0.0);
+            clip.picture.stretch_x = model::Animated::fixed(1.0);
+            clip.picture.stretch_y = model::Animated::fixed(1.0);
+            clip.picture.anchor_x = 0.0;
+            clip.picture.anchor_y = 0.0;
+            clip.picture.locked = false;
+            clip.picture.hidden = false;
+        }
+        "sticker" => {
+            clip.picture.offset_x = model::Animated::fixed(0.0);
+            clip.picture.offset_y = model::Animated::fixed(0.0);
+            clip.picture.scale = model::Animated::fixed(0.38);
+            clip.picture.rotation = model::Animated::fixed(0.0);
+            clip.picture.opacity = model::Animated::fixed(1.0);
+            clip.picture.anchor_x = 0.0;
+            clip.picture.anchor_y = 0.0;
+            clip.picture.locked = false;
+            clip.picture.hidden = false;
+            clip.picture.flip_h = false;
+            clip.picture.flip_v = false;
+            clip.picture.motion = model::Motion::default();
+        }
+        "blend" => {
+            clip.picture.opacity = model::Animated::fixed(1.0);
+            clip.picture.blend = model::Blend::Normal;
+            clip.picture.flip_h = false;
+            clip.picture.flip_v = false;
+        }
+        "stabilize" => {
+            clip.picture.stabilize = None;
+        }
+        "cutout" => {
+            clip.picture.cutout = None;
+            clip.effects.retain(|entry| {
+                entry
+                    .known()
+                    .is_none_or(|link| link.package != "concat.chroma-key")
+            });
+        }
+        "crop" => {
+            clip.picture.crop = None;
+        }
+        "volume" => {
+            clip.sound.volume = model::Animated::fixed(1.0);
+        }
+        "fades" | "ramps" => {
+            clip.sound.fade_in = TickDur::ZERO;
+            clip.sound.fade_out = TickDur::ZERO;
+        }
+        "voice" => {
+            clip.sound.voice = None;
+        }
+        "playback" => {
+            clip.sound.keep_pitch = true;
+            set_field(clip, kind, ClipField::Speed, 1.0, Tick::ZERO, &[]);
+        }
+        "layer" => {
+            clip.picture.opacity = model::Animated::fixed(1.0);
+        }
+        "animate" => {
+            clip.picture.motion = model::Motion::default();
+        }
+        "text-typography" => {
+            if let Some(text) = doc_view::title_mut(clip) {
+                let def = model::Title::default();
+                text.font_family = def.font_family;
+                text.font_size = def.font_size;
+                text.font_weight = def.font_weight;
+                text.italic = def.italic;
+                text.underline = def.underline;
+                text.strikethrough = def.strikethrough;
+                text.case = def.case;
+                text.color = def.color;
+                text.opacity = def.opacity;
+                text.shadow = def.shadow;
+                text.plate = def.plate;
+                text.plate_padding_x = def.plate_padding_x;
+                text.plate_padding_y = def.plate_padding_y;
+                text.plate_radius = def.plate_radius;
+                text.runs.clear();
+            }
+        }
+        "text-stroke" => {
+            if let Some(text) = doc_view::title_mut(clip) {
+                let def = model::Title::default();
+                text.stroke_width = def.stroke_width;
+                text.stroke_color = def.stroke_color;
+            }
+        }
+        "text-layout" => {
+            if let Some(text) = doc_view::title_mut(clip) {
+                let def = model::Title::default();
+                text.align = def.align;
+                text.max_width = def.max_width;
+                text.max_height = def.max_height;
+                text.line_height = def.line_height;
+                text.tracking = def.tracking;
+            }
+        }
+        "text-position" => {
+            clip.picture.offset_x = model::Animated::fixed(0.0);
+            clip.picture.offset_y = model::Animated::fixed(0.0);
+        }
+        "shape-figure" => {
+            if let Some(shape) = doc_view::shape_mut(clip) {
+                let def = model::ShapeStyle::default();
+                shape.width = def.width;
+                shape.height = def.height;
+                shape.corner_radius = def.corner_radius;
+                shape.sides = def.sides;
+                shape.points = def.points;
+                shape.inner_radius = def.inner_radius;
+            }
+        }
+        "shape-fill" => {
+            if let Some(shape) = doc_view::shape_mut(clip) {
+                let def = model::ShapeStyle::default();
+                shape.fill = def.fill;
+                shape.gradient = def.gradient;
+            }
+        }
+        "shape-outline" => {
+            if let Some(shape) = doc_view::shape_mut(clip) {
+                let def = model::ShapeStyle::default();
+                let is_line = matches!(shape.kind, model::ShapeKind::Line | model::ShapeKind::Arrow);
+                shape.stroke = if is_line { Some(model::Color::WHITE) } else { def.stroke };
+                shape.stroke_width = def.stroke_width;
+                shape.stroke_align = def.stroke_align;
+                shape.dash = def.dash;
+                shape.start_head = def.start_head;
+                shape.end_head = def.end_head;
+                shape.trim_start = def.trim_start;
+                shape.trim_end = def.trim_end;
+            }
+        }
+        "shape-shadow" => {
+            if let Some(shape) = doc_view::shape_mut(clip) {
+                shape.shadow = None;
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Whether `field` is part of a title's look - what a caption shares with
@@ -244,6 +444,29 @@ fn set_field(clip: &mut Item, kind: Kind, field: ClipField, value: f64, at: Tick
             write_keyable(clip, KeyProperty::Rotation, value.clamp(-180.0, 180.0), at)
         }
         ClipField::Opacity => write_keyable(clip, KeyProperty::Opacity, value.clamp(0.0, 1.0), at),
+        ClipField::AnchorX => clip.picture.anchor_x = value.clamp(-0.5, 0.5),
+        ClipField::AnchorY => clip.picture.anchor_y = value.clamp(-0.5, 0.5),
+        ClipField::Locked => clip.picture.locked = value != 0.0,
+        ClipField::Hidden => clip.picture.hidden = value != 0.0,
+        ClipField::StickerTrackSmooth => {
+            clip.picture.sticker.get_or_insert_with(Default::default).tracking_smoothing = value.clamp(0.0, 1.0);
+        }
+        ClipField::StickerTrackOffsetX => {
+            clip.picture.sticker.get_or_insert_with(Default::default).tracking_offset_x = value.clamp(-1.0, 1.0);
+        }
+        ClipField::StickerTrackOffsetY => {
+            clip.picture.sticker.get_or_insert_with(Default::default).tracking_offset_y = value.clamp(-1.0, 1.0);
+        }
+        ClipField::StickerTrackScale => {
+            clip.picture.sticker.get_or_insert_with(Default::default).track_scale = value != 0.0;
+        }
+        ClipField::StickerTrackRotation => {
+            clip.picture.sticker.get_or_insert_with(Default::default).track_rotation = value != 0.0;
+        }
+        ClipField::StickerLoopDuration => {
+            let dur = if value <= 0.05 { None } else { Some(value.clamp(0.1, 30.0)) };
+            clip.picture.sticker.get_or_insert_with(Default::default).loop_duration = dur;
+        }
         ClipField::CutoutFeather => {
             clip.picture
                 .cutout
@@ -307,11 +530,26 @@ fn set_field(clip: &mut Item, kind: Kind, field: ClipField, value: f64, at: Tick
         }
         ClipField::MotionIn
         | ClipField::MotionInSeconds
+        | ClipField::MotionInDelay
+        | ClipField::MotionInSpeed
+        | ClipField::MotionInIntensity
+        | ClipField::MotionInDirection
+        | ClipField::MotionInEasing
         | ClipField::MotionOut
         | ClipField::MotionOutSeconds
+        | ClipField::MotionOutDelay
+        | ClipField::MotionOutSpeed
+        | ClipField::MotionOutIntensity
+        | ClipField::MotionOutDirection
+        | ClipField::MotionOutEasing
         | ClipField::MotionLoop
         | ClipField::MotionLoopSeconds
-        | ClipField::MotionLoopAmount => set_motion(&mut clip.picture.motion, field, value),
+        | ClipField::MotionLoopAmount
+        | ClipField::MotionLoopDelay
+        | ClipField::MotionLoopSpeed
+        | ClipField::MotionLoopDirection
+        | ClipField::MotionLoopEasing
+        | ClipField::MotionLoopCount => set_motion(&mut clip.picture.motion, field, value),
         ClipField::Volume => write_keyable(clip, KeyProperty::Volume, value.max(0.0), at),
         ClipField::Speed => {
             // A rate set by hand is a constant rate, so a curve the clip had
@@ -424,6 +662,18 @@ fn tidy_crop(mut crop: model::Crop) -> Option<model::Crop> {
 /// One of the Animate cards' fields onto an item's motion: a move or a loop
 /// picked by its place in the card's list - none past it - or its length,
 /// or a loop's amount.
+fn ease_name(index: f64) -> String {
+    match index.round() as i32 {
+        0 => "linear",
+        1 => "ease-in",
+        2 => "ease-out",
+        3 => "ease-in-out",
+        4 => "elastic",
+        _ => "bounce",
+    }
+    .to_owned()
+}
+
 fn set_motion(motion: &mut model::Motion, field: ClipField, value: f64) {
     let place = usize::try_from(value.round() as i64).ok();
     let length = |seconds: f64| doc_view::len(seconds.clamp(0.05, 60.0));
@@ -460,15 +710,35 @@ fn set_motion(motion: &mut model::Motion, field: ClipField, value: f64) {
                 held.len = length(value);
             }
         }
+        ClipField::MotionInDelay => motion.enter_opts.delay = value.clamp(0.0, 5.0),
+        ClipField::MotionInSpeed => motion.enter_opts.speed = value.clamp(0.2, 4.0),
+        ClipField::MotionInIntensity => motion.enter_opts.intensity = value.clamp(0.0, 3.0),
+        ClipField::MotionInDirection => motion.enter_opts.direction = value.clamp(-180.0, 180.0),
+        ClipField::MotionInEasing => motion.enter_opts.easing = ease_name(value),
         ClipField::MotionOutSeconds => {
             if let Some(held) = motion.exit.as_mut() {
                 held.len = length(value);
             }
         }
+        ClipField::MotionOutDelay => motion.exit_opts.delay = value.clamp(0.0, 5.0),
+        ClipField::MotionOutSpeed => motion.exit_opts.speed = value.clamp(0.2, 4.0),
+        ClipField::MotionOutIntensity => motion.exit_opts.intensity = value.clamp(0.0, 3.0),
+        ClipField::MotionOutDirection => motion.exit_opts.direction = value.clamp(-180.0, 180.0),
+        ClipField::MotionOutEasing => motion.exit_opts.easing = ease_name(value),
         ClipField::MotionLoopSeconds => {
             if let Some(held) = motion.repeat.as_mut() {
                 held.lap = length(value);
             }
+        }
+        ClipField::MotionLoopDelay => motion.repeat_opts.delay = value.clamp(0.0, 5.0),
+        ClipField::MotionLoopSpeed => motion.repeat_opts.speed = value.clamp(0.2, 4.0),
+        ClipField::MotionLoopDirection => {
+            motion.repeat_opts.direction = if value < 0.0 { -1.0 } else { 1.0 };
+        }
+        ClipField::MotionLoopEasing => motion.repeat_opts.easing = ease_name(value),
+        ClipField::MotionLoopCount => {
+            let n = value.round() as i32;
+            motion.repeat_opts.loop_count = (n > 0).then_some(n as u32);
         }
         _ => {
             if let Some(held) = motion.repeat.as_mut() {
@@ -785,5 +1055,34 @@ mod tests {
         })
         .expect("a crop");
         assert!(tight.left + tight.right <= 0.95 + 1e-9);
+    }
+
+    #[test]
+    fn reset_item_section_restores_transform_blend_audio_and_text_defaults() {
+        let mut bench = crate::doc_view::bench::Bench::new();
+        let lane = bench.main_lane();
+        let media = bench.add_media("clip.mp4", model::MediaKind::Video, 5.0);
+        let id = bench.add_clip(media, lane, 0.0);
+        let mut clip = doc_view::item(bench.doc(), id).unwrap().clone();
+        clip.picture.scale = model::Animated::fixed(2.5);
+        clip.picture.rotation = model::Animated::fixed(45.0);
+        clip.picture.opacity = model::Animated::fixed(0.4);
+        clip.picture.flip_h = true;
+        clip.sound.volume = model::Animated::fixed(0.2);
+        clip.sound.fade_in = TickDur::new(1000);
+
+        reset_item_section(&mut clip, Kind::Video, "transform");
+        assert_eq!(clip.picture.scale.value, 1.0);
+        assert_eq!(clip.picture.rotation.value, 0.0);
+
+        reset_item_section(&mut clip, Kind::Video, "blend");
+        assert_eq!(clip.picture.opacity.value, 1.0);
+        assert!(!clip.picture.flip_h);
+
+        reset_item_section(&mut clip, Kind::Video, "volume");
+        assert_eq!(clip.sound.volume.value, 1.0);
+
+        reset_item_section(&mut clip, Kind::Video, "fades");
+        assert_eq!(clip.sound.fade_in, TickDur::ZERO);
     }
 }

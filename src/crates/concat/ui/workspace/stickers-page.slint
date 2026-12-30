@@ -1,0 +1,1048 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Concat contributors
+
+// AI Sticker Studio page in the Library pane (`tab == 2`).
+// Provides:
+// - 640+ built-in SVG & animated viral stickers across 31 categories
+// - Search, Static/Animated/Trending/Favorites/Recent/My Stickers filters, Pack Manager
+// - Checkerboard transparent thumbnails, hover-to-play preview, adjustable thumbnail size
+// - Real ComfyUI / SD WebUI / Cloud AI Generator with GPU/VRAM/RAM detection
+// - 27-preset 100% offline Procedural Animated Sticker Generator & multi-format exporter
+// - Custom Sticker Maker (PNG/JPEG/WebP/Animated WebP/GIF/SVG/APNG/Lottie/Video/Webcam/Text)
+// - Smart AI Auto Stickers review drawer (never mutates timeline without user approval)
+
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Payload } from "../primitives/primitives.slint";
+import { Button, DialogRow, DialogSection, Field, Progress } from "../primitives/modal.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { Select } from "../primitives/select.slint";
+import { Rail, SearchField, SwitchRow } from "../inspector/controls.slint";
+import { PaneScroll } from "pane.slint";
+
+export struct StickerCardData {
+    id: string,
+    name: string,
+    category: string,
+    animated: bool,
+    trending: bool,
+    favorite: bool,
+    custom: bool,
+    has-sfx: bool,
+    editable-text: string,
+    preview: image,
+}
+
+export struct StickerPackData {
+    id: string,
+    name: string,
+    count: int,
+}
+
+export struct StickerSuggestionData {
+    id: string,
+    sticker-id: string,
+    sticker-name: string,
+    time-label: string,
+    start-sec: float,
+    reason: string,
+    trigger: string,
+    status: int, // 0=pending, 1=approved, 2=rejected
+}
+
+export global Stickers {
+    // Sub-view: 0=Library, 1=AI Generate, 2=Animator, 3=Maker, 4=Auto, 5=Shapes
+    in-out property <int> view-tab: 0;
+    in-out property <string> query: "";
+    in-out property <int> category-index: 0;
+    in property <[string]> categories: [
+        "All",
+        "For You",
+        "Trending",
+        "AI Stickers",
+        "Animated Stickers",
+        "Recently Used",
+        "Favorites",
+        "Emojis",
+        "Memes and Reactions",
+        "Social Media",
+        "Like, Share and Subscribe",
+        "YouTube and Gaming",
+        "Instagram and Reels",
+        "TikTok Style",
+        "Arrows and Pointers",
+        "Highlights and Circles",
+        "Speech Bubbles",
+        "Comic Effects",
+        "Fire and Smoke",
+        "Lightning and Energy",
+        "Hearts and Love",
+        "Neon and Glow",
+        "3D Stickers",
+        "Hand-Drawn Stickers",
+        "Doodles",
+        "Shapes and Symbols",
+        "Particles and Sparkles",
+        "Celebration and Confetti",
+        "Technology and AI",
+        "Business and Marketing",
+        "Seasonal and Festival",
+        "Custom Imported Stickers",
+        "Recently Added",
+        "Anime Characters",
+        "Comedy Cartoon Characters",
+        "Gaming Characters",
+        "Viral Meme Characters"
+    ];
+    // 0=All, 1=Animated, 2=Static, 3=Trending, 4=Favorites, 5=Recent, 6=Mine, 7=New
+    in-out property <int> filter-mode: 0;
+    // 0=Compact(76px), 1=Medium(102px), 2=Large(132px)
+    in-out property <int> thumb-size: 1;
+
+    in property <[StickerCardData]> cards;
+    in property <int> total-matches: 0;
+    in property <string> hover-id: "";
+    in property <[image]> hover-frames;
+    in property <string> remote-status: "";
+    in property <bool> remote-error: false;
+    in property <[StickerPackData]> packs;
+    in-out property <int> selected-pack: 0;
+    in-out property <string> pack-name-draft: "";
+
+    // AI Sticker Generator state
+    in property <string> hardware-summary: "Detecting GPU / VRAM / RAM…";
+    in-out property <int> ai-provider: 0; // 0=ComfyUI, 1=SD WebUI, 2=Cloud API
+    in-out property <string> ai-endpoint: "http://127.0.0.1:8188";
+    in-out property <string> ai-api-key: "";
+    in-out property <string> ai-model: "gpt-image-1";
+    in property <string> ai-probe-status: "";
+    in property <bool> ai-probe-ok: false;
+    in-out property <int> ai-style: 0;
+    in property <[string]> ai-styles: [
+        "3D Cartoon", "Kawaii", "Anime", "Pixel Art", "Clay Style", "Flat Vector",
+        "Comic", "Realistic", "Neon", "Cyberpunk", "Minimal", "Hand Drawn",
+        "Emoji", "Gaming", "Holographic", "Watercolor", "Glassmorphism"
+    ];
+    in-out property <string> ai-prompt: "";
+    in-out property <string> ai-negative: "blurry, watermark, signature, low quality, cropped";
+    in-out property <string> ai-ref-path: "";
+    in-out property <bool> ai-transparent: true;
+    in-out property <bool> ai-auto-cutout: true;
+    in-out property <int> ai-outline: 10;
+    in-out property <int> ai-resolution: 1; // 0=256, 1=512, 2=1024
+    in-out property <int> ai-variations: 1;
+    in-out property <string> ai-seed: "";
+    in-out property <bool> ai-glow: false;
+    in-out property <bool> ai-shadow: true;
+    in property <bool> ai-busy: false;
+    in property <float> ai-progress: 0;
+    in property <string> ai-status: "";
+    in property <[StickerCardData]> ai-results;
+
+    // Offline Procedural Animator state
+    in property <string> anim-source-id: "";
+    in property <string> anim-source-name: "Pick a sticker in Library -> Animate";
+    in-out property <int> anim-preset: 0;
+    in property <[string]> anim-presets: [
+        "Bounce", "Pop", "Shake", "Wiggle", "Spin", "Float", "Pulse", "Blink",
+        "Stretch", "Squash", "Swing", "Jump", "Elastic Bounce", "Breathing",
+        "Heartbeat", "Glow Pulse", "Neon Flicker", "Glitch", "Zoom In & Out",
+        "Explosion", "Confetti", "Fire Particles", "Lightning", "Sparkles",
+        "Liquid Motion", "Magnetic Movement", "3D Rotation",
+        "Character: Aura Powerup", "Character: Rubber Stretch",
+        "Character: Spin Dash", "Character: Hug Wiggle",
+        "Character: Slapstick Boing", "Character: Ninja Dash",
+        "Character: Victory Dance",
+        "Cartoon: Heart Hop", "Cartoon: Dizzy Stars", "Cartoon: Panic Dash", "Cartoon: Comic Boom"
+    ];
+    in-out property <float> anim-duration: 1.5;
+    in-out property <float> anim-intensity: 1.0;
+    in-out property <int> anim-fps: 1; // 0=12, 1=24, 2=30, 3=60
+    in-out property <int> anim-playback: 0; // 0=Seamless Loop, 1=Reverse, 2=Ping-Pong
+    in-out property <int> anim-export-fmt: 2; // 0=PNG, 1=GIF, 2=WebP, 3=APNG, 4=Alpha MOV, 5=Alpha WebM
+    in property <[image]> anim-frames;
+    in property <float> preview-seconds: 1.5;
+    in property <bool> anim-busy: false;
+    in property <string> anim-status: "";
+
+    // Custom Sticker Maker state
+    in-out property <string> maker-text: "SUBSCRIBE";
+    in-out property <string> maker-bg-hex: "#E11D48";
+    in-out property <string> maker-fg-hex: "#FFFFFF";
+    in-out property <string> maker-accent-hex: "#FACC15";
+    in-out property <string> maker-font: "Arial Black";
+    in-out property <bool> maker-cutout: true;
+    in-out property <int> maker-outline: 8;
+    in-out property <int> maker-feather: 1;
+    in property <image> maker-preview;
+    in property <string> maker-status: "";
+
+    // Smart Auto Stickers
+    in property <[StickerSuggestionData]> suggestions;
+    in property <string> suggestions-status: "";
+
+    // Callbacks
+    callback init-page();
+    callback refresh-remote();
+    callback hover-sticker(id: string);
+    callback view-tab-changed(tab: int);
+    callback query-changed(text: string);
+    callback category-changed(index: int);
+    callback filter-changed(mode: int);
+    callback thumb-size-changed(size: int);
+    callback place-sticker(id: string);
+    callback toggle-favorite(id: string);
+    callback open-in-animator(id: string);
+    callback export-sticker(id: string);
+    callback delete-custom(id: string);
+    callback add-to-pack(id: string);
+    callback create-pack(name: string);
+    callback rename-pack(pack-id: string, name: string);
+    callback import-pack();
+    callback export-pack(pack-id: string);
+
+    // AI Generator callbacks
+    callback ai-provider-changed(index: int);
+    callback ai-endpoint-edited(text: string);
+    callback ai-api-key-edited(text: string);
+    callback ai-model-edited(text: string);
+    callback ai-probe();
+    callback ai-browse-reference();
+    callback ai-clear-reference();
+    callback ai-generate();
+    callback ai-cancel();
+    callback ai-save-result(id: string);
+
+    // Procedural Animator callbacks
+    callback anim-render-preview();
+    callback anim-save-custom();
+    callback anim-add-timeline();
+    callback anim-export-file();
+
+    // Custom Maker callbacks
+    callback maker-import-file();
+    callback maker-capture-frame();
+    callback maker-capture-screen();
+    callback maker-capture-webcam();
+    callback maker-save-text-sticker();
+    callback maker-add-text-timeline();
+
+    // Auto Stickers callbacks
+    callback suggestions-analyze();
+    callback suggestion-approve(id: string);
+    callback suggestion-reject(id: string);
+    callback suggestion-jump(start-sec: float);
+    callback suggestions-approve-all();
+}
+
+component SubTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: 26px;
+    border-radius: Theme.r-sm;
+    background: root.active ? Theme.accent
+        : touch.has-hover ? Theme.field-hover : Theme.field;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.label;
+            color: root.active ? Theme.on-accent : Theme.fg;
+            font-size: Theme.fs-sm;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CheckerCard inherits Rectangle {
+    in property <StickerCardData> card;
+    in property <length> tile-size: 96px;
+
+    property <bool> card-hovered: touch.has-hover || fav-touch.has-hover || anim-touch.has-hover || exp-touch.has-hover || del-touch.has-hover;
+    property <bool> hover-anim: root.card-hovered && root.card.animated;
+
+    changed card-hovered => {
+        if (root.card-hovered && root.card.animated) {
+            Stickers.hover-sticker(root.card.id);
+        } else if (!root.card-hovered && Stickers.hover-id == root.card.id) {
+            Stickers.hover-sticker("");
+        }
+    }
+
+    width: root.tile-size;
+    height: root.tile-size + 36px;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: root.card-hovered ? Theme.accent : Theme.line;
+    background: root.card-hovered ? Theme.field-hover : Theme.field;
+    clip: true;
+
+    VerticalLayout {
+        padding: 4px;
+        spacing: 4px;
+
+        // Checkerboard transparent preview box with hover zoom/tilt feedback
+        Rectangle {
+            height: root.tile-size - 10px;
+            border-radius: Theme.r-sm;
+            background: Theme.panel;
+            clip: true;
+
+            // Subtle checkerboard tile pattern
+            Rectangle {
+                x: 0; y: 0; width: 50%; height: 50%;
+                background: Theme.raised;
+                opacity: 0.55;
+            }
+            Rectangle {
+                x: parent.width * 0.5; y: parent.height * 0.5; width: 50%; height: 50%;
+                background: Theme.raised;
+                opacity: 0.55;
+            }
+
+            Image {
+                x: root.hover-anim ? 4px : 8px;
+                y: root.hover-anim ? 2px : 8px;
+                width: root.hover-anim ? parent.width - 8px : parent.width - 16px;
+                height: root.hover-anim ? parent.height - 8px : parent.height - 16px;
+                source: (root.card-hovered && Stickers.hover-id == root.card.id && Stickers.hover-frames.length > 0)
+                    ? Stickers.hover-frames[Math.mod(Math.floor(animation-tick() / 90ms), Stickers.hover-frames.length)]
+                    : root.card.preview;
+                image-fit: contain;
+                animate x, y, width, height { duration: 160ms; easing: ease-out; }
+            }
+
+            // Drag onto timeline + click to place at playhead
+            DragArea {
+                width: parent.width;
+                height: parent.height;
+                data: Payload.of("sticker:" + root.card.id + ":" + root.card.name);
+                drag-image: root.card.preview;
+                drag-image-offset-x: -24;
+                drag-image-offset-y: -24;
+                allow-copy: true;
+
+                touch := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    mouse-cursor: pointer;
+                    clicked => { Stickers.place-sticker(root.card.id); }
+                }
+            }
+
+            // Animated / Trending badges
+            if root.card.animated || root.card.trending: Rectangle {
+                x: 4px;
+                y: 4px;
+                width: badge-row.preferred-width + 8px;
+                height: 15px;
+                border-radius: 4px;
+                background: root.card.trending ? Theme.accent : #09090BCC;
+
+                badge-row := HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    Text {
+                        text: root.card.trending ? (root.card.animated ? "VIRAL" : "HOT") : "ANIM";
+                        color: white;
+                        font-size: 9px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Quick favorite button
+            Rectangle {
+                x: parent.width - 22px;
+                y: 4px;
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                background: root.card.favorite ? Theme.accent : #09090B99;
+
+                Text {
+                    text: root.card.favorite ? "★" : "☆";
+                    color: white;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                fav-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Stickers.toggle-favorite(root.card.id); }
+                }
+            }
+
+            // Quick action strip on hover (Animate / Export)
+            Rectangle {
+                visible: root.card-hovered;
+                x: 4px;
+                y: parent.height - 20px;
+                width: parent.width - 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: #09090BD8;
+
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 4px;
+                    anim-touch := TouchArea {
+                        horizontal-stretch: 1;
+                        mouse-cursor: pointer;
+                        clicked => { Stickers.open-in-animator(root.card.id); }
+                        Text {
+                            text: "Animate";
+                            color: Theme.fg;
+                            font-size: 9px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    exp-touch := TouchArea {
+                        width: 34px;
+                        mouse-cursor: pointer;
+                        clicked => { Stickers.export-sticker(root.card.id); }
+                        Text {
+                            text: "Exp";
+                            color: Theme.fg-muted;
+                            font-size: 9px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    del-touch := TouchArea {
+                        width: root.card.custom ? 18px : 0px;
+                        visible: root.card.custom;
+                        mouse-cursor: pointer;
+                        clicked => { Stickers.delete-custom(root.card.id); }
+                        Text {
+                            text: "×";
+                            color: Theme.danger;
+                            font-size: 11px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.card.name;
+            color: Theme.fg;
+            font-size: 10px;
+            overflow: elide;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component StickersPage inherits Rectangle {
+    background: Theme.panel;
+
+    VerticalLayout {
+        // Sub-view switcher header
+        Rectangle {
+            height: 36px;
+            background: Theme.raised;
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                alignment: start;
+
+                SubTab { label: "Stickers"; active: Stickers.view-tab == 0; clicked => { Stickers.view-tab = 0; Stickers.view-tab-changed(0); Stickers.init-page(); } }
+                SubTab { label: "AI Gen"; active: Stickers.view-tab == 1; clicked => { Stickers.view-tab = 1; Stickers.view-tab-changed(1); Stickers.init-page(); } }
+                SubTab { label: "Animate"; active: Stickers.view-tab == 2; clicked => { Stickers.view-tab = 2; Stickers.view-tab-changed(2); } }
+                SubTab { label: "Maker"; active: Stickers.view-tab == 3; clicked => { Stickers.view-tab = 3; Stickers.view-tab-changed(3); } }
+                SubTab { label: "Auto"; active: Stickers.view-tab == 4; clicked => { Stickers.view-tab = 4; Stickers.view-tab-changed(4); } }
+                SubTab { label: "Shapes"; active: Stickers.view-tab == 5; clicked => { Stickers.view-tab = 5; Stickers.view-tab-changed(5); } }
+            }
+        }
+
+        // View 0: Sticker Library + 31 Categories + Filters + Pack Manager
+        if Stickers.view-tab == 0: PaneScroll {
+            vertical-stretch: 1;
+            height: Math.max(0px, root.height - 36px);
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    SearchField {
+                        horizontal-stretch: 1;
+                        text <=> Stickers.query;
+                        placeholder: "Search 690+ stickers, anime, cartoon, viral…";
+                        edited(s) => { Stickers.query-changed(s); }
+                    }
+                    Button {
+                        label: "+ Import";
+                        clicked => { Stickers.maker-import-file(); }
+                    }
+                    Button {
+                        label: "AI";
+                        primary: true;
+                        clicked => { Stickers.view-tab = 1; Stickers.view-tab-changed(1); Stickers.init-page(); }
+                    }
+                }
+
+                DialogRow {
+                    label: "Category";
+                    Select {
+                        options: Stickers.categories;
+                        current: Stickers.category-index;
+                        changed(i) => { Stickers.category-changed(i); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    SubTab { label: "All"; active: Stickers.filter-mode == 0; clicked => { Stickers.filter-changed(0); } }
+                    SubTab { label: "Anim"; active: Stickers.filter-mode == 1; clicked => { Stickers.filter-changed(1); } }
+                    SubTab { label: "Static"; active: Stickers.filter-mode == 2; clicked => { Stickers.filter-changed(2); } }
+                    SubTab { label: "Viral"; active: Stickers.filter-mode == 3; clicked => { Stickers.filter-changed(3); } }
+                    SubTab { label: "New"; active: Stickers.filter-mode == 7; clicked => { Stickers.filter-changed(7); } }
+                    SubTab { label: "Fav"; active: Stickers.filter-mode == 4; clicked => { Stickers.filter-changed(4); } }
+                    SubTab { label: "Recent"; active: Stickers.filter-mode == 5; clicked => { Stickers.filter-changed(5); } }
+                    SubTab { label: "Mine"; active: Stickers.filter-mode == 6; clicked => { Stickers.filter-changed(6); } }
+                }
+
+                if Stickers.remote-status != "": HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: Stickers.remote-status;
+                        color: Stickers.remote-error ? Theme.danger : Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Button {
+                        label: Stickers.remote-error ? "Retry" : "Sync";
+                        clicked => { Stickers.refresh-remote(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Stickers.total-matches + " stickers · Click any card to add at playhead";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    SegmentedControl {
+                        options: ["S", "M", "L"];
+                        current: Stickers.thumb-size;
+                        changed(s) => { Stickers.thumb-size-changed(s); }
+                    }
+                }
+
+                if Stickers.cards.length == 0: Text {
+                    text: "No stickers match this filter. Try All or Viral, or clear the search box.";
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+
+                // Responsive flex wrap grid via rows of 2/3/4 depending on thumb size
+                for idx in Math.ceil(Stickers.cards.length / (Stickers.thumb-size == 0 ? 4 : Stickers.thumb-size == 1 ? 3 : 2)): HorizontalLayout {
+                    spacing: 6px;
+                    property <int> cols: Stickers.thumb-size == 0 ? 4 : Stickers.thumb-size == 1 ? 3 : 2;
+                    property <length> card-w: Math.max(64px, Math.floor((root.width - 22px - (cols - 1) * 6px) / cols / 1px) * 1px);
+
+                    if idx * cols + 0 < Stickers.cards.length: CheckerCard { card: Stickers.cards[idx * cols + 0]; tile-size: card-w; }
+                    if idx * cols + 1 < Stickers.cards.length: CheckerCard { card: Stickers.cards[idx * cols + 1]; tile-size: card-w; }
+                    if cols >= 3 && idx * cols + 2 < Stickers.cards.length: CheckerCard { card: Stickers.cards[idx * cols + 2]; tile-size: card-w; }
+                    if cols >= 4 && idx * cols + 3 < Stickers.cards.length: CheckerCard { card: Stickers.cards[idx * cols + 3]; tile-size: card-w; }
+                }
+
+                // Pack Management footer
+                DialogSection {
+                    title: "Custom Sticker Packs";
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Field {
+                            horizontal-stretch: 1;
+                            value: Stickers.pack-name-draft;
+                            placeholder: "New pack name…";
+                            edited(s) => { Stickers.pack-name-draft = s; }
+                        }
+                        Button {
+                            label: "Create";
+                            clicked => { Stickers.create-pack(Stickers.pack-name-draft); }
+                        }
+                        Button {
+                            label: "Import Pack";
+                            clicked => { Stickers.import-pack(); }
+                        }
+                    }
+                    for p in Stickers.packs: HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: p.name + " (" + p.count + ")";
+                            color: Theme.fg;
+                            font-size: Theme.fs-sm;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            label: "Export .concatpack";
+                            clicked => { Stickers.export-pack(p.id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // View 1: Real AI Sticker Generator
+        if Stickers.view-tab == 1: PaneScroll {
+            vertical-stretch: 1;
+            height: Math.max(0px, root.height - 36px);
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+
+                DialogSection {
+                    first: true;
+                    title: "AI Sticker Generator";
+
+                    Text {
+                        text: Stickers.hardware-summary;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    DialogRow {
+                        label: "Provider";
+                        Select {
+                            options: ["ComfyUI (Local)", "SD WebUI / Forge (Local)", "Cloud Image API"];
+                            current: Stickers.ai-provider;
+                            changed(i) => { Stickers.ai-provider-changed(i); }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Endpoint";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Field {
+                                horizontal-stretch: 1;
+                                value: Stickers.ai-endpoint;
+                                edited(s) => { Stickers.ai-endpoint = s; Stickers.ai-endpoint-edited(s); }
+                            }
+                            Button {
+                                label: "Check";
+                                clicked => { Stickers.ai-probe(); }
+                            }
+                        }
+                    }
+
+                    if Stickers.ai-provider == 2: DialogRow {
+                        label: "API Key";
+                        Field {
+                            value: Stickers.ai-api-key;
+                            placeholder: "Bearer token (never saved to repo)";
+                            edited(s) => { Stickers.ai-api-key = s; Stickers.ai-api-key-edited(s); }
+                        }
+                    }
+                    if Stickers.ai-provider == 2: DialogRow {
+                        label: "Model";
+                        Field {
+                            value: Stickers.ai-model;
+                            edited(s) => { Stickers.ai-model = s; Stickers.ai-model-edited(s); }
+                        }
+                    }
+
+                    if Stickers.ai-probe-status != "": Text {
+                        text: Stickers.ai-probe-status;
+                        color: Stickers.ai-probe-ok ? Theme.fg : Theme.danger;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    DialogRow {
+                        label: "Style";
+                        Select {
+                            options: Stickers.ai-styles;
+                            current: Stickers.ai-style;
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Prompt";
+                        Field {
+                            value: Stickers.ai-prompt;
+                            placeholder: "Cute 3D robot holding a subscribe button";
+                            edited(s) => { Stickers.ai-prompt = s; }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Negative";
+                        Field {
+                            value: Stickers.ai-negative;
+                            edited(s) => { Stickers.ai-negative = s; }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Reference";
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text {
+                                text: Stickers.ai-ref-path == "" ? "None" : Stickers.ai-ref-path;
+                                color: Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                            Button { label: "Browse…"; clicked => { Stickers.ai-browse-reference(); } }
+                            if Stickers.ai-ref-path != "": Button { label: "Clear"; clicked => { Stickers.ai-clear-reference(); } }
+                        }
+                    }
+
+                    SwitchRow { label: "Transparent background + Auto cutout"; checked <=> Stickers.ai-transparent; }
+                    SwitchRow { label: "Vinyl white outline (" + Stickers.ai-outline + "px) & shadow"; checked <=> Stickers.ai-shadow; }
+                    SwitchRow { label: "Outer neon glow"; checked <=> Stickers.ai-glow; }
+
+                    DialogRow {
+                        label: "Resolution";
+                        SegmentedControl {
+                            options: ["256 px", "512 px", "1024 px"];
+                            current <=> Stickers.ai-resolution;
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Variations";
+                        SegmentedControl {
+                            options: ["1", "2", "3", "4"];
+                            current: Stickers.ai-variations - 1;
+                            changed(i) => { Stickers.ai-variations = i + 1; }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Seed";
+                        Field {
+                            value: Stickers.ai-seed;
+                            placeholder: "Random (blank) or integer seed";
+                            edited(s) => { Stickers.ai-seed = s; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button {
+                            horizontal-stretch: 1;
+                            label: Stickers.ai-busy ? "Generating…" : "Generate Stickers";
+                            primary: true;
+                            enabled: !Stickers.ai-busy;
+                            clicked => { Stickers.ai-generate(); }
+                        }
+                        if Stickers.ai-busy: Button {
+                            label: "Cancel";
+                            clicked => { Stickers.ai-cancel(); }
+                        }
+                    }
+
+                    if Stickers.ai-busy: Progress { value: Stickers.ai-progress; }
+                    if Stickers.ai-status != "": Text {
+                        text: Stickers.ai-status;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    if Stickers.ai-results.length > 0: VerticalLayout {
+                        spacing: 6px;
+                        for res in Stickers.ai-results: HorizontalLayout {
+                            spacing: 8px;
+                            Image {
+                                width: 64px;
+                                height: 64px;
+                                source: res.preview;
+                                image-fit: contain;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text { text: res.name; color: Theme.fg; font-size: Theme.fs-sm; overflow: elide; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Button { label: "Add to Timeline"; primary: true; clicked => { Stickers.place-sticker(res.id); } }
+                                    Button { label: "Save to My Stickers"; clicked => { Stickers.ai-save-result(res.id); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // View 2: Offline Procedural Animated Sticker Generator (27 presets)
+        if Stickers.view-tab == 2: PaneScroll {
+            vertical-stretch: 1;
+            height: Math.max(0px, root.height - 36px);
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+
+                DialogSection {
+                    first: true;
+                    title: "Offline Procedural Animator (38 Presets)";
+
+                    Text {
+                        text: "Source: " + Stickers.anim-source-name + " · Works 100% offline, zero AI models needed.";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: "Cartoon reactions";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { label: "Heart Hop"; clicked => { Stickers.anim-preset = 34; Stickers.anim-render-preview(); } }
+                        Button { label: "Dizzy Stars"; clicked => { Stickers.anim-preset = 35; Stickers.anim-render-preview(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { label: "Panic Dash"; clicked => { Stickers.anim-preset = 36; Stickers.anim-render-preview(); } }
+                        Button { label: "Comic Boom"; clicked => { Stickers.anim-preset = 37; Stickers.anim-render-preview(); } }
+                    }
+
+                    DialogRow {
+                        label: "Preset";
+                        Select {
+                            options: Stickers.anim-presets;
+                            current <=> Stickers.anim-preset;
+                            changed(index) => { Stickers.anim-preset = index; Stickers.anim-render-preview(); }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Duration";
+                        Rail {
+                            horizontal-stretch: 1;
+                            value: Stickers.anim-duration;
+                            minimum: 0.4;
+                            maximum: 5.0;
+                            step: 0.1;
+                            changed(v) => { Stickers.anim-duration = v; }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Intensity";
+                        Rail {
+                            horizontal-stretch: 1;
+                            value: Stickers.anim-intensity;
+                            minimum: 0.2;
+                            maximum: 2.5;
+                            step: 0.1;
+                            changed(v) => { Stickers.anim-intensity = v; }
+                        }
+                    }
+
+                    DialogRow {
+                        label: "FPS";
+                        SegmentedControl {
+                            options: ["12", "24", "30", "60"];
+                            current <=> Stickers.anim-fps;
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Playback";
+                        SegmentedControl {
+                            options: ["Loop", "Reverse", "Ping-Pong"];
+                            current <=> Stickers.anim-playback;
+                        }
+                    }
+
+                    DialogRow {
+                        label: "Export";
+                        Select {
+                            options: ["PNG Still", "GIF", "Animated WebP", "APNG", "ProRes 4444 Alpha MOV", "WebM Alpha"];
+                            current <=> Stickers.anim-export-fmt;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 112px;
+                        border-radius: Theme.r;
+                        background: Theme.panel;
+                        if Stickers.anim-frames.length > 0: Image {
+                            width: 96px;
+                            height: 96px;
+                            source: Stickers.anim-frames[Math.mod(Math.floor(animation-tick() / 1ms * Stickers.anim-frames.length / (1000 * Math.max(0.4, Stickers.preview-seconds))), Math.max(1, Stickers.anim-frames.length))];
+                            image-fit: contain;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { label: "Preview"; clicked => { Stickers.anim-render-preview(); } }
+                        Button { label: "Add Timeline"; primary: true; enabled: !Stickers.anim-busy; clicked => { Stickers.anim-add-timeline(); } }
+                        Button { label: "Save Reusable"; enabled: !Stickers.anim-busy; clicked => { Stickers.anim-save-custom(); } }
+                        Button { label: "Export…"; enabled: !Stickers.anim-busy; clicked => { Stickers.anim-export-file(); } }
+                    }
+
+                    if Stickers.anim-status != "": Text {
+                        text: Stickers.anim-status;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // View 3: Custom Sticker Maker
+        if Stickers.view-tab == 3: PaneScroll {
+            vertical-stretch: 1;
+            height: Math.max(0px, root.height - 36px);
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+
+                DialogSection {
+                    first: true;
+                    title: "Custom Sticker Maker & Capture";
+
+                    Text {
+                        text: "Import PNG, JPEG, WebP, Animated WebP, GIF, SVG, APNG, Lottie JSON, or Alpha MOV/WebM; or capture frames directly.";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { label: "Import File…"; primary: true; clicked => { Stickers.maker-import-file(); } }
+                        Button { label: "Video Frame"; clicked => { Stickers.maker-capture-frame(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { label: "Screenshot"; clicked => { Stickers.maker-capture-screen(); } }
+                        Button { label: "Webcam Shot"; clicked => { Stickers.maker-capture-webcam(); } }
+                    }
+
+                    SwitchRow { label: "Auto Remove Background + Outline/Shadow"; checked <=> Stickers.maker-cutout; }
+
+                    DialogSection {
+                        title: "Custom Editable Text Sticker";
+                        DialogRow { label: "Text"; Field { value: Stickers.maker-text; edited(s) => { Stickers.maker-text = s; } } }
+                        DialogRow { label: "Fill Hex"; Field { value: Stickers.maker-bg-hex; edited(s) => { Stickers.maker-bg-hex = s; } } }
+                        DialogRow { label: "Text Hex"; Field { value: Stickers.maker-fg-hex; edited(s) => { Stickers.maker-fg-hex = s; } } }
+                        DialogRow { label: "Accent Hex"; Field { value: Stickers.maker-accent-hex; edited(s) => { Stickers.maker-accent-hex = s; } } }
+                        DialogRow { label: "Font"; Field { value: Stickers.maker-font; edited(s) => { Stickers.maker-font = s; } } }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button { label: "Save Text Sticker"; clicked => { Stickers.maker-save-text-sticker(); } }
+                            Button { label: "Add Text Sticker to Timeline"; primary: true; clicked => { Stickers.maker-add-text-timeline(); } }
+                        }
+                    }
+
+                    if Stickers.maker-status != "": Text {
+                        text: Stickers.maker-status;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // View 4: Smart AI Auto Stickers
+        if Stickers.view-tab == 4: PaneScroll {
+            vertical-stretch: 1;
+            height: Math.max(0px, root.height - 36px);
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+
+                DialogSection {
+                    first: true;
+                    title: "Smart Auto Stickers (Review Before Applying)";
+
+                    Text {
+                        text: "Analyzes your project's speech cues, audio beats, and scene changes. Nothing is added to the timeline until you approve.";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { label: "Analyze Timeline"; primary: true; clicked => { Stickers.suggestions-analyze(); } }
+                        if Stickers.suggestions.length > 0: Button { label: "Approve All"; clicked => { Stickers.suggestions-approve-all(); } }
+                    }
+
+                    if Stickers.suggestions-status != "": Text {
+                        text: Stickers.suggestions-status;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    for sug in Stickers.suggestions: Rectangle {
+                        border-radius: Theme.r;
+                        background: Theme.field;
+                        border-width: 1px;
+                        border-color: sug.status == 1 ? Theme.accent : Theme.line;
+
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: sug.time-label; color: Theme.accent; font-size: Theme.fs-sm; font-weight: 700; }
+                                Text { text: sug.sticker-name; color: Theme.fg; font-size: Theme.fs-sm; font-weight: 600; horizontal-stretch: 1; }
+                                Text { text: sug.trigger; color: Theme.fg-muted; font-size: 10px; }
+                            }
+                            Text { text: sug.reason; color: Theme.fg-muted; font-size: 11px; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { label: "Seek"; clicked => { Stickers.suggestion-jump(sug.start-sec); } }
+                                if sug.status == 0: Button { label: "Approve"; primary: true; clicked => { Stickers.suggestion-approve(sug.id); } }
+                                if sug.status == 0: Button { label: "Reject"; clicked => { Stickers.suggestion-reject(sug.id); } }
+                                if sug.status == 1: Text { text: "Added ✓"; color: Theme.accent; font-size: 11px; vertical-alignment: center; }
+                                if sug.status == 2: Text { text: "Skipped"; color: Theme.fg-muted; font-size: 11px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

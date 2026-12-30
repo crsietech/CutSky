@@ -1198,3 +1198,157 @@ bytes = 76341079
 sha256 = "119e5ce926cadc273508565143c86a7a9cd86450fa99cad6a37a79ba50f9db02"
 licence = "CC-BY-4.0"
 upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/flow_lm_main_int8.onnx"
+
+# ── OmniVoice (600+ languages) ───────────────────────────────────────────
+# src/crates/concat-speech/src/omnivoice.rs. k2-fsa's OmniVoice as the
+# bidirectional 4-bit ONNX export (Emerald7664/OmniVoice-Onnx-bidirectional,
+# Apache-2.0): twelve files, including the Higgs Audio V2 fp32 vocoder and
+# zero-shot cloning encoders.
+
+[[model]]
+id = "omnivoice-int4-audio_embeddings_encoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-audio_embeddings_encoder.onnx"
+bytes = 2363
+sha256 = "f21daf4ee076c841d210b8941063a057c6e36d2bc04f4405daefa15b82c05563"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/audio_embeddings_encoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-semantic_encoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-semantic_encoder.onnx"
+bytes = 251832
+sha256 = "dfa52ea565f5b8e91b99116dd2e01285f10b445a6af6ee07ae86ac27c7e41299"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/semantic_encoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-acoustic_encoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-acoustic_encoder.onnx"
+bytes = 295846
+sha256 = "498f0fc6980a3f1fd175bf13bbf88e470d67c700c11268674d99780f9abdffda"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/acoustic_encoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-llm_decoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-llm_decoder.onnx"
+bytes = 1284416
+sha256 = "0750ea1aaeac2a2659e8433e3b574d4193b0b9c1929f60f6aa766a52ea69f7a2"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/int4/llm_decoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-audio_heads_decoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-audio_heads_decoder.onnx"
+bytes = 4462676
+sha256 = "389f2133371f7f0bd678aba8cf1eac102ee4b227d3372f49bd181c591b890360"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/audio_heads_decoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-quantizer_encoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-quantizer_encoder.onnx"
+bytes = 6091791
+sha256 = "e4ba2c2079127be1df367e11b03d3a4c1d53f37ec926e12409a36acbc6c6c1d5"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/quantizer_encoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-tokenizer.json"
+family = "omnivoice"
+file = "omnivoice-int4-tokenizer.json"
+bytes = 11423986
+sha256 = "408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/tokenizer.json"
+
+[[model]]
+id = "omnivoice-int4-higgs_decoder.onnx"
+family = "omnivoice"
+file = "omnivoice-int4-higgs_decoder.onnx"
+bytes = 86517911
+sha256 = "b92ccc5773bb1b84b7517cd9aebac58583d3c4295e75944623fd043736b389fd"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/higgs_decoder.onnx"
+
+[[model]]
+id = "omnivoice-int4-audio_embeddings_encoder.onnx.data"
+family = "omnivoice"
+file = "omnivoice-int4-audio_embeddings_encoder.onnx.data"
+bytes = 87160832
+sha256 = "f6ed8d313fa5f6d2d33f3ad0af077dd1ba6d607f2a573cb389f28eec53f84393"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/audio_embeddings_encoder.onnx.data"
+
+[[model]]
+id = "omnivoice-int4-acoustic_encoder.onnx.data"
+family = "omnivoice"
+file = "omnivoice-int4-acoustic_encoder.onnx.data"
+bytes = 102615040
+sha256 = "eab4ff631dbd1346c23656c5b0b1dcc40f4608edd7f7f508e0a044950e233116"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/acoustic_encoder.onnx.data"
+
+[[model]]
+id = "omnivoice-int4-semantic_encoder.onnx.data"
+family = "omnivoice"
+file = "omnivoice-int4-semantic_encoder.onnx.data"
+bytes = 218309632
+sha256 = "f86b23382c5b59ddb76a6ec7c1b42a084bacaaac0d328052966faa5ce75b714f"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/components/semantic_encoder.onnx.data"
+
+[[model]]
+id = "omnivoice-int4-llm_decoder.onnx.data"
+family = "omnivoice"
+file = "omnivoice-int4-llm_decoder.onnx.data"
+bytes = 282365952
+sha256 = "875aa0f924c753ba46b9f6bceb72a482688dbcae6df04c00991f67250c02600c"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/Emerald7664/OmniVoice-Onnx-bidirectional/resolve/8e7eecb11967356bf19676fd3ce9835fc0ca6f80/int4/llm_decoder.onnx.data"
+
+# ── Piper Telugu (~60.6 MB per voice, pure-Rust G2P) ─────────────────────
+# src/crates/concat-speech/src/piper_te.rs. rhasspy/piper-voices (MIT),
+# pinned to commit f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7.
+
+[[model]]
+id = "piper-te-padmavathi-medium.onnx"
+family = "piper-te"
+file = "piper-te-padmavathi-medium.onnx"
+bytes = 63516050
+sha256 = "414aa5960d91ceb6e45bbdf8c27fdc71af09f205130d7be4e99470f3c2cfa57d"
+licence = "MIT"
+upstream = "https://huggingface.co/rhasspy/piper-voices/resolve/f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7/te/te_IN/padmavathi/medium/te_IN-padmavathi-medium.onnx"
+
+[[model]]
+id = "piper-te-padmavathi-medium.onnx.json"
+family = "piper-te"
+file = "piper-te-padmavathi-medium.onnx.json"
+bytes = 4974
+sha256 = "6c86e4ee99d379815f78a75f23cdad62ccf50370062dd915c233d6e22de7109f"
+licence = "MIT"
+upstream = "https://huggingface.co/rhasspy/piper-voices/resolve/f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7/te/te_IN/padmavathi/medium/te_IN-padmavathi-medium.onnx.json"
+
+[[model]]
+id = "piper-te-venkatesh-medium.onnx"
+family = "piper-te"
+file = "piper-te-venkatesh-medium.onnx"
+bytes = 63516050
+sha256 = "dfaa5b7833cd48d946f3fe18c9c934aaa4e8590aac6922fddf34783a694c3c87"
+licence = "MIT"
+upstream = "https://huggingface.co/rhasspy/piper-voices/resolve/f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7/te/te_IN/venkatesh/medium/te_IN-venkatesh-medium.onnx"
+
+[[model]]
+id = "piper-te-venkatesh-medium.onnx.json"
+family = "piper-te"
+file = "piper-te-venkatesh-medium.onnx.json"
+bytes = 4973
+sha256 = "59bad556763d1f24b3434201d7bdee275bb1a70db3e1c65d38e6c3d39b224343"
+licence = "MIT"
+upstream = "https://huggingface.co/rhasspy/piper-voices/resolve/f91ed70ea42ea6cd64ed84e69e1d005dade0b9d7/te/te_IN/venkatesh/medium/te_IN-venkatesh-medium.onnx.json"

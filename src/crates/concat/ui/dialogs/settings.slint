@@ -134,6 +134,12 @@ export struct SettingsData {
     server-local: bool,
     /// "3 installed · 612 MB on disk"
     disk: string,
+    speech-disk: string,
+    models-folder: string,
+    transcriber-folder: string,
+    speech-folder: string,
+    models-storage: string,
+    has-cutout-models: bool,
     version: string,
     /// what the Version page says under the version: looking, up to date,
     /// a newer release out, or why it could not look
@@ -706,10 +712,14 @@ export component SettingsDialog inherits Sheet {
     callback proxies-changed(on: bool);
     callback library-changed(on: bool);
     callback remember-layout-changed(on: bool);
+    callback reset-layout();
     callback gpu-changed(on: bool);
     callback magnetic-changed(on: bool);
     callback download-source-changed(index: int);
     callback download-base-edited(text: string);
+    callback open-models-folder(kind: string);
+    callback clear-cutout-models();
+    callback reset-appearance();
     callback server-enabled-changed(on: bool);
     callback server-host-edited(text: string);
     callback server-port-edited(port: int);
@@ -1005,6 +1015,55 @@ export component SettingsDialog inherits Sheet {
                     }
                 }
 
+                // Where downloaded models live on disk (transcriber, speech,
+                // cutout and enhance) so they can be inspected or deleted.
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.modelsFolder");
+                    hint: I18n.t("settings.modelsFolderHint");
+                    open: true;
+                    foot: 6px;
+
+                    FactRow {
+                        label: I18n.t("configPane.folder");
+                        value: root.data.models-folder;
+                    }
+
+                    Text {
+                        text: root.data.models-storage;
+                        color: Theme.fg-muted;
+                        font-family: Theme.font-technical;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        Button {
+                            label: I18n.t("settings.openModelsFolder");
+                            glyph: Glyph.folder;
+                            ghost: true;
+                            clicked => { root.open-models-folder("all"); }
+                        }
+
+                        Button {
+                            label: I18n.t("settings.openCutoutFolder");
+                            glyph: Glyph.folder;
+                            ghost: true;
+                            clicked => { root.open-models-folder("cutout"); }
+                        }
+
+                        if root.data.has-cutout-models: Button {
+                            label: I18n.t("settings.deleteCutoutModels");
+                            glyph: Glyph.trash;
+                            danger: true;
+                            clicked => { root.clear-cutout-models(); }
+                        }
+                    }
+                }
+
                 // Off, a delete leaves its hole and a trim moves one edge.
                 // On, the lane closes up behind either - the magnetic
                 // timeline of the mainstream editors, asked for in
@@ -1109,8 +1168,16 @@ export component SettingsDialog inherits Sheet {
                     hint: I18n.t("settings.rememberLayoutHint");
                     switchable: true;
                     on: root.data.remember-layout;
-                    open: false;
+                    open: true;
+                    foot: 6px;
                     switched(on) => { root.remember-layout-changed(on); }
+
+                    Button {
+                        label: I18n.t("studio.resetLayout");
+                        glyph: Glyph.reset;
+                        ghost: true;
+                        clicked => { root.reset-layout(); }
+                    }
                 }
 
                 // Off, the window and the compositor draw in software:
@@ -1334,6 +1401,21 @@ export component SettingsDialog inherits Sheet {
                         }
                     }
                 }
+
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("clipInspector.resetAll");
+                    hint: I18n.t("settings.resetAppearanceHint");
+                    open: true;
+                    foot: 6px;
+
+                    Button {
+                        label: I18n.t("settings.resetAppearance");
+                        glyph: Glyph.reset;
+                        ghost: true;
+                        clicked => { root.reset-appearance(); }
+                    }
+                }
             }
 
             if root.data.tab == 2: VerticalLayout {
@@ -1380,6 +1462,21 @@ export component SettingsDialog inherits Sheet {
                             vertical-alignment: center;
                         }
                     }
+
+                    FactRow {
+                        label: I18n.t("configPane.folder");
+                        value: root.data.transcriber-folder;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            label: I18n.t("settings.openModelsFolder");
+                            glyph: Glyph.folder;
+                            ghost: true;
+                            clicked => { root.open-models-folder("transcriber"); }
+                        }
+                    }
                 }
             }
 
@@ -1400,6 +1497,47 @@ export component SettingsDialog inherits Sheet {
                         remove => { root.model-remove(model.id); }
                         open-link => { root.model-open-link(model.id); }
                         choose-file => { root.model-choose-file(model.id); }
+                    }
+
+                    HorizontalLayout {
+                        padding-top: 2px;
+                        spacing: 6px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.data.speech-disk;
+                            color: Theme.fg-muted;
+                            font-family: Theme.font-technical;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Icon { glyph: Glyph.check; size: 12px; tint: Theme.green; }
+                        }
+
+                        Text {
+                            text: I18n.t("settings.runsLocally");
+                            color: Theme.green;
+                            font-size: Theme.fs-sm;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    FactRow {
+                        label: I18n.t("configPane.folder");
+                        value: root.data.speech-folder;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            label: I18n.t("settings.openModelsFolder");
+                            glyph: Glyph.folder;
+                            ghost: true;
+                            clicked => { root.open-models-folder("speech"); }
+                        }
                     }
                 }
             }
@@ -1785,6 +1923,12 @@ export component SettingsDialog inherits Sheet {
                     ruled: false;
                     first: true;
                     title: I18n.t("settings.about");
+                    Text {
+                        text: "CutSky developed and maintained by Ramesh\ncrsie.com  ·  github.com/crsietech  ·  crsietech@gmail.com\nIndependent fork of Concat by Jareer Abdullah.\n© 2026 Ramesh (CutSky changes)  ·  AGPL-3.0-or-later";
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                    }
 
                     Text {
                         text: I18n.t1("settings.concat", "\{root.data.version}");

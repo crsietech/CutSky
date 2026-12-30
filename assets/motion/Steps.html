@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+body{margin:0;overflow:hidden;color:white;font:700 4vw/1.1 "Segoe UI",sans-serif}
+main{display:flex;align-items:center;justify-content:center;height:100vh;box-sizing:border-box}
+div{filter:drop-shadow(0 1vw 2vw #09172940)}
+div{width:70vw}section{background:#162031;padding:2.3vw 4vw;margin:.8vw 0;border-radius:1vw}small{font-size:1.8vw;letter-spacing:.4vw;display:inline-block;background:#cef96c;color:#101525;padding:1vw 2vw;border-radius:1vw}
+</style>
+<main><div><small>QUICK GUIDE</small><section>01 &nbsp; Import</section><section>02 &nbsp; Arrange</section><section>03 &nbsp; Export</section></div></main>
+<script>
+const clamp=x=>Math.max(0,Math.min(1,x));
+const ease=x=>1-(1-x)**3;
+const card=document.querySelector('div');
+window.renderAt=function(t,duration){
+  const p=clamp(t/duration);
+  const enter=ease(clamp(p/.22));
+  const exit=clamp((p-.84)/.16)**2;
+  card.style.opacity=enter*(1-exit);
+  card.style.transform='translateY('+(6*(1-enter+exit))+'vh)';
+  document.querySelectorAll('section').forEach((row,i)=>{
+const a=ease(clamp((p-.1-i*.15)/.18));
+row.style.transform='translateX('+((a-1)*14)+'vw)';
+row.style.opacity=a;
+row.style.color=p>.17+.15*i?'#cef96c':'white';
+});
+};
+window.renderAt(1.8,3);
+</script>

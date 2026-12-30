@@ -1,0 +1,16 @@
+[[probe]]
+name = "uniform colour preserved"
+input = [0.4, 0.2, 0.6, 1]
+expect = [0.4, 0.2, 0.6, 1]
+
+[[probe]]
+name = "minimum offset unchanged"
+at = "min"
+input = [0.4, 0.2, 0.6, 0.7]
+expect = [0.4, 0.2, 0.6, 0.7]
+
+[[probe]]
+name = "max offset uniform preserved"
+at = "max"
+input = [0.4, 0.2, 0.6, 1]
+expect = [0.4, 0.2, 0.6, 1]

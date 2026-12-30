@@ -6,7 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Fmt } from "../util.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { ClipField } from "../timeline/model.slint";
-import { KeyCluster } from "controls.slint";
+import { KeyCluster, ResetButton } from "controls.slint";
 
 // The colour wheels and the curves: lift, gamma and gain as three wheels in
 // a row, and one graph for the curves with a tab a channel. Both draw what
@@ -296,6 +296,7 @@ export component CurveEditor inherits VerticalLayout {
     /// A point moved, or put down when `index` is -1, in the unit square.
     callback point(key: string, index: int, x: float, y: float);
     callback remove(key: string, index: int);
+    callback reset(key: string);
 
     property <CurveData> active: root.curves[Math.min(root.current, root.curves.length - 1)];
     property <color> tint: CurveTint.of(root.current);
@@ -322,6 +323,14 @@ export component CurveEditor inherits VerticalLayout {
             tab := TouchArea {
                 enabled: root.enabled;
                 clicked => { root.current = i; }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            ResetButton {
+                dirty: root.enabled && root.active.points.length > 0;
+                reset => { root.reset(root.active.key); }
             }
         }
     }

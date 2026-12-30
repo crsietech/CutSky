@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-hip-hop-stack"
+name_key = "captionStyle.lyricHipHopStack"
+[caption.names]
+en = "Hip Hop Stack"
+[caption.samples]
+en = "Turn it\nup right\nnow"
+fr = "Monte le son\nmaintenant"
+ja = "今すぐ\n音を上げて"
+ur = "ابھی\nآواز بڑھاؤ"
+zh-Hans = "现在\n调高音量"
+
+[layout]
+chars_per_line = 16
+lines = 3
+words_per_line = 2
+max_seconds = 5.36
+
+[look]
+font_family = "Arial Black"
+font_weight = 900
+case = "upper"
+size = 1.12
+color = "#fff344"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#999cff"
+scale = 1.1
+[words.said]
+color = "#fff344"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "bounce"
+seconds = 0.16

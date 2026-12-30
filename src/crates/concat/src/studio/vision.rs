@@ -13,7 +13,7 @@ pub(crate) const MIN_BRUSH: f64 = 0.005;
 pub(crate) const MAX_BRUSH: f64 = 0.5;
 
 /// How soft a new cutout's edge is, as a share of the picture's width.
-const FIRST_FEATHER: f64 = 0.01;
+const FIRST_FEATHER: f64 = 0.002;
 
 /// A cutout as it is first turned on: the model's mask as it is, looking
 /// for whatever the picture is of.
@@ -128,11 +128,13 @@ impl Studio {
             },
             |studio, _, _, (id, dir, result)| {
                 studio.cutout_jobs.remove(&id);
+                studio.activity.result("Remove background", &result);
                 match result {
                     Ok(_) => {
-                        // The monitor shows the cut, and whatever else is
-                        // waiting gets its turn.
+                        // Discard the plan that opened the mask store before analysis.
+                        studio.host.monitor.forget_plan();
                         studio.request_preview();
+                        studio.notify(&t("studio.removeBackgroundDone"), false);
                         studio.ensure_cutouts();
                     }
                     Err(Halt::Cancelled) => {}
@@ -220,12 +222,14 @@ impl Studio {
             },
             |studio, _, _, (media_id, dir, result)| {
                 studio.stabilize_jobs.remove(&media_id);
+                studio.activity.result("Stabilize", &result);
                 match result {
                     Ok(_) => {
                         // The kept plan was built before the measurement
                         // and would go on showing the clip as shot.
                         studio.host.monitor.forget_plan();
                         studio.request_preview();
+                        studio.notify(&t("studio.stabilizeDone"), false);
                         studio.ensure_stabilizers();
                     }
                     Err(Halt::Cancelled) => {}
@@ -410,6 +414,7 @@ impl Studio {
             concat_log::span(std::time::Duration::from_secs_f64(duration.max(0.0)))
         );
         self.notify(&t("studio.exportingAudio"), false);
+        let (task, _) = self.activity.begin("Export audio");
         spawn_long_in_project(
             move || -> Result<concat_host::media::MediaSummary, String> {
                 std::fs::create_dir_all(&out_dir)
@@ -418,30 +423,35 @@ impl Studio {
                     .map_err(|error| error.to_string())?;
                 concat_host::media::probe(&file.to_string_lossy())
             },
-            move |studio, _, _, result| match result {
-                Ok(summary) => {
-                    let media = summary.to_new_media();
-                    let path = media.path.clone();
-                    let minted = studio
-                        .apply(Command::AddMedia { media })
-                        .and_then(|id| id.typed::<MediaId>())
-                        .or_else(|| studio.media_at_path(&path))
-                        .map(|id| id.to_string());
-                    // In view and in hand: the bin on all its media, with
-                    // the new file the one thing selected.
-                    studio.media.filter = MediaFilter::All;
-                    studio.media.selected.clear();
-                    if let Some(id) = minted {
-                        studio.media.selected.insert(id);
+            move |studio, _, _, result| {
+                studio
+                    .activity
+                    .end(task, if result.is_ok() { 1 } else { 2 });
+                match result {
+                    Ok(summary) => {
+                        let media = summary.to_new_media();
+                        let path = media.path.clone();
+                        let minted = studio
+                            .apply(Command::AddMedia { media })
+                            .and_then(|id| id.typed::<MediaId>())
+                            .or_else(|| studio.media_at_path(&path))
+                            .map(|id| id.to_string());
+                        // In view and in hand: the bin on all its media, with
+                        // the new file the one thing selected.
+                        studio.media.filter = MediaFilter::All;
+                        studio.media.selected.clear();
+                        if let Some(id) = minted {
+                            studio.media.selected.insert(id);
+                        }
+                        studio.media_jump += 1;
+                        studio.notify(&tf("studio.audioExported", &[&written]), false);
                     }
-                    studio.media_jump += 1;
-                    studio.notify(&tf("studio.audioExported", &[&written]), false);
-                }
-                Err(error) => {
-                    log::warn!(
-                        "export: writing a clip's sound to {file_name} failed: {error}; nothing was added"
-                    );
-                    studio.notify(&tf("studio.couldNotExportAudio", &[&error]), true);
+                    Err(error) => {
+                        log::warn!(
+                            "export: writing a clip's sound to {file_name} failed: {error}; nothing was added"
+                        );
+                        studio.notify(&tf("studio.couldNotExportAudio", &[&error]), true);
+                    }
                 }
             },
         );
@@ -458,27 +468,41 @@ impl Studio {
     /// for it is stopped: left alone, it would put the copy on screen when
     /// it finished, under a tick that says it is off.
     pub fn clip_enhance_set(&mut self, on: bool) {
-        let Some(id) = self.sole_selection() else {
-            return;
-        };
-        let (Some(item), Some(clip)) = (doc_view::parse::<ItemId>(&id), self.clip(&id)) else {
-            return;
-        };
-        if self.lane_locked(clip.lane) {
+        let ids = self.edit_targets();
+        if ids.is_empty() {
             return;
         }
-        let linked = matches!(&clip.content, Content::Media(cut) if cut.enhanced.is_some());
-        if !on && self.enhance_jobs.contains_key(&id) {
-            self.host.enhancers.cancel();
+        let mut commands = Vec::new();
+        for id in ids {
+            let (Some(item), Some(clip)) = (doc_view::parse::<ItemId>(&id), self.clip(&id)) else {
+                continue;
+            };
+            if self.lane_locked(clip.lane) {
+                continue;
+            }
+            let linked = matches!(&clip.content, Content::Media(cut) if cut.enhanced.is_some());
+            if !on && self.enhance_jobs.contains_key(&id) {
+                self.host.enhancers.cancel();
+            }
+            if on {
+                self.enhance_ticked.insert(id.clone());
+            } else {
+                self.enhance_ticked.remove(&id);
+            }
+            if linked {
+                commands.push(Command::SetClipEnhanced { item, on });
+            }
         }
-        if on {
-            self.enhance_ticked.insert(id.clone());
-        } else {
-            self.enhance_ticked.remove(&id);
-        }
-        if linked {
-            self.apply(Command::SetClipEnhanced { item, on });
-            self.request_preview();
+        match commands.as_slice() {
+            [] => {}
+            [_] => {
+                self.apply(commands.into_iter().next().unwrap());
+                self.request_preview();
+            }
+            _ => {
+                self.apply(Command::Batch { commands });
+                self.request_preview();
+            }
         }
     }
 
@@ -522,21 +546,23 @@ impl Studio {
     /// than redone - and Terminate while this clip's run is going. Only on
     /// a ticked section, as the button is.
     pub fn clip_enhance_run(&mut self) {
-        let Some(id) = self.sole_selection() else {
+        let ids = self.edit_targets();
+        if ids.is_empty() {
             return;
-        };
-        // Terminate: the run under way for this clip stops after the frame
-        // in hand, and its partial files go; the clip is re-pointed only on
-        // a copy that is whole, so it stays as it was.
-        if self.enhance_jobs.contains_key(&id) {
+        }
+        // Terminate: if the lead clip's run is underway, cancel it.
+        if ids.first().is_some_and(|id| self.enhance_jobs.contains_key(id)) {
             self.host.enhancers.cancel();
             return;
         }
-        if self
-            .clip(&id)
-            .is_some_and(|clip| !self.lane_locked(clip.lane) && self.enhance_ticked(clip))
-        {
-            self.enhance_clip(&id);
+        for id in ids {
+            if !self.enhance_jobs.contains_key(&id)
+                && self
+                    .clip(&id)
+                    .is_some_and(|clip| !self.lane_locked(clip.lane) && self.enhance_ticked(clip))
+            {
+                self.enhance_clip(&id);
+            }
         }
     }
 
@@ -627,6 +653,7 @@ impl Studio {
             },
             |studio, _, _, (clip_id, media_id, scale, result)| {
                 studio.enhance_previewing = None;
+                studio.activity.result("Enhance preview", &result);
                 match result {
                     Ok(preview) => {
                         let mut made = EnhancePreview {
@@ -759,6 +786,7 @@ impl Studio {
             },
             move |studio, _, _, (clip_id, result)| {
                 studio.enhance_jobs.remove(&clip_id);
+                studio.activity.result("Enhance video", &result);
                 // A cancelled or failed run leaves the clip as it was: the
                 // job writes under partial names and the clip is only
                 // re-pointed here, on a copy that is whole. Nor is a clip
@@ -850,6 +878,7 @@ impl Studio {
             },
             |studio, _, _, (clip_id, start, covered, result)| {
                 studio.reverse_jobs.remove(&clip_id);
+                studio.activity.result("Reverse", &result);
                 match result {
                     Ok(path) => studio.adopt_reversed(&clip_id, &path, start, covered),
                     Err(Halt::Cancelled) => {}
@@ -975,8 +1004,9 @@ impl Studio {
             }),
             _ => None,
         };
-        if mode == 2 {
-            self.painting = true;
+        self.painting = mode == 2;
+        if !self.painting {
+            self.pending_stroke = None;
         }
         // Turned on anew: an analysis that failed is tried again, since
         // the person asked.

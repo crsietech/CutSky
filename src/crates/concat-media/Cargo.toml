@@ -39,5 +39,8 @@ concat-stretch.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 ndk = { version = "0.9", default-features = false, features = ["media", "api-level-26"] }
 
+[dev-dependencies]
+tempfile = "3"
+
 [lints]
 workspace = true

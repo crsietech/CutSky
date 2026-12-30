@@ -52,6 +52,12 @@ const DEFAULT_SYSTEM_VOICE: i32 = 3000;
 /// best.
 const DEFAULT_KOKORO_VOICE: i32 = 3;
 
+/// Default OmniVoice voice: auto-detect across 600+ languages.
+const DEFAULT_OMNIVOICE_VOICE: i32 = 5000;
+/// Default Piper Telugu voice: Padmavathi (female, ~60.6 MB).
+const DEFAULT_PIPER_TE_VOICE: i32 = 6000;
+/// Default Edge TTS voice: Andrew Multilingual Neural (English US).
+const DEFAULT_EDGE_TTS_VOICE: i32 = 17000;
 /// The quick voice's first voice: Elizabeth, in English. In another
 /// language the list starts on her there.
 const DEFAULT_POCKET_VOICE: i32 = 4000;
@@ -122,12 +128,20 @@ fn reading_pace(family: Family) -> f32 {
         Family::Kokoro => 0.3,
         Family::Chatterbox => 1.6,
         Family::Pocket => 0.3,
+        Family::OmniVoice => 1.8,
+        Family::PiperTe => 0.25,
+        Family::EdgeTts => 0.15,
     }
 }
 
 /// Everything that can happen to the speech sheet.
 #[derive(Clone, Debug)]
 pub enum SpeechMsg {
+    SpeakerCount(i32),
+    AssignSpeaker(i32, i32),
+    Gap(i32),
+    ResetAll,
+    Turn(usize, usize),
     /// The tray's Speak tool, or the menu.
     Open,
     /// The Audio page's Voices shelf: the sheet with that voice or style.
@@ -176,6 +190,8 @@ pub enum SpeechMsg {
     UseSampleChanged(bool),
     /// Which sample: a row of [`SpeechPane::samples`].
     SampleChanged(i32),
+    HideSample,
+    RestoreSamples,
     /// Read the script.
     Begin,
     Cancel,
@@ -214,6 +230,10 @@ pub struct NewVoice {
 /// The speech sheet's state.
 #[derive(Default)]
 pub struct SpeechPane {
+    pub(crate) cast: Vec<i32>,
+    gap: Option<usize>,
+    turn: Option<(usize, usize)>,
+    dialogue_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub open: bool,
     /// The title the words came from, and where the sound lands. None
     /// reads a script of its own at the playhead.
@@ -237,6 +257,7 @@ pub struct SpeechPane {
     pub use_sample: bool,
     /// Row of [`SpeechPane::samples`]: which recording.
     pub sample: usize,
+    hidden_samples: Vec<MediaId>,
     /// Seconds into the sample the voice is taken from: the first ten
     /// seconds from there are what the model listens to, and the start of
     /// a recording is not always where the speaking is.
@@ -319,12 +340,102 @@ impl Studio {
 }
 
 impl SpeechPane {
-    /// Applies one message. The studio is the rest of the window; while
-    /// this runs the studio's copy of the pane is a blank it must not read.
+    /// Named and saved voices only. The last picker action is not a voice.
+    pub(crate) fn cast_count(&self) -> usize {
+        self.offered().len() + self.saved_offered()
+    }
+
+    fn set_count(&mut self, count: usize, reset: bool) {
+        let n = self.cast_count();
+        if reset {
+            self.cast.clear();
+        }
+        if count == 0 {
+            self.cast.clear();
+            return;
+        }
+        self.use_sample = false;
+        self.cast.truncate(count);
+        while self.cast.len() < count {
+            let next = (0..n as i32)
+                .find(|row| !self.cast.contains(row))
+                .unwrap_or(if n == 0 { -1 } else { 0 });
+            self.cast.push(next);
+        }
+    }
+
+    fn turns(&self) -> Result<Vec<(String, i32, Option<Reference>)>, String> {
+        if self.cast.is_empty() {
+            return Ok(vec![]);
+        }
+        let named = self.offered();
+        let mut used = std::collections::HashSet::new();
+        let mut turns = Vec::new();
+        for (role, words) in concat_speech::dialogue::parse(&self.text, self.cast.len())? {
+            let index = self.cast[role] as usize;
+            used.insert(index);
+            let (id, reference) = if let Some(voice) = named.get(index) {
+                (voice.id, None)
+            } else if let Some(saved) = self.saved_rows().get(index.saturating_sub(named.len())) {
+                (
+                    self.sample_voice()
+                        .ok_or_else(|| t("speech.needsCloningModel"))?,
+                    Some(Reference {
+                        path: saved.sample().to_string_lossy().into_owned(),
+                        start: 0.0,
+                    }),
+                )
+            } else {
+                return Err(format!("Choose a voice for speaker {}.", role + 1));
+            };
+            turns.push((words, id, reference));
+        }
+        if used.len() < 2 {
+            return Err("Use at least two different voices in the script.".into());
+        }
+        Ok(turns)
+    }
+
+    fn reset_controls(&mut self, sample: usize) {
+        self.speed = 1.0;
+        self.use_sample = false;
+        self.sample = sample;
+        self.reference_start = 0.0;
+        self.saved_voice = None;
+        self.voice = self.voice_row(None);
+        self.style = None;
+        self.gap = None;
+        self.set_count(self.cast.len(), true);
+        self.message.clear();
+    }
+
     pub fn update(&mut self, msg: SpeechMsg, studio: &mut Studio) {
         match msg {
             // A reading in progress is shown as it is when the panel is
             // asked for again: closing it never stopped the reading.
+            SpeechMsg::SpeakerCount(n) => {
+                self.message.clear();
+                self.set_count(if n <= 0 { 0 } else { n.clamp(2, 8) as usize }, false);
+            }
+            SpeechMsg::AssignSpeaker(i, row) => {
+                if (row as usize) < self.cast_count()
+                    && let Some(choice) = self.cast.get_mut(i as usize)
+                {
+                    *choice = row;
+                    self.message.clear();
+                }
+            }
+            SpeechMsg::Gap(i) => self.gap = Some(i.clamp(0, 5) as usize),
+            SpeechMsg::Turn(i, n) => {
+                self.turn = Some((i + 1, n));
+                self.pace.report(JobStage::Working {
+                    done: i as f32 / n as f32,
+                    next: (i + 1) as f32 / n as f32,
+                });
+            }
+            SpeechMsg::ResetAll => {
+                self.reset_controls(self.default_sample(studio));
+            }
             SpeechMsg::Open if self.running => self.open = true,
             SpeechMsg::Open => {
                 let title = studio.sole_selection().and_then(|id| {
@@ -360,7 +471,7 @@ impl SpeechPane {
                 // The voice chosen last time, if the model reads with it;
                 // and the selected clip's recording as the sample to start
                 // from, since that is the voice most likely wanted.
-                let wanted = studio.prefs.tts_voice;
+                let wanted = studio.prefs.tts_voice.map(|id| concat_speech::tts::model_voice_id(self.family, id));
                 // The language that voice reads; else the one chosen
                 // before; else the interface's.
                 self.language = wanted
@@ -368,6 +479,9 @@ impl SpeechPane {
                     .or(language)
                     .or_else(|| self.default_language());
                 self.voice = self.voice_row(wanted);
+                if self.offered().is_empty() && self.saved_offered() > 0 {
+                    self.saved_voice = Some(0);
+                }
                 self.sample = self.default_sample(studio);
             }
             SpeechMsg::OpenWith(choice) => {
@@ -405,8 +519,11 @@ impl SpeechPane {
                 };
                 match voices::remove(&voice) {
                     Ok(()) => {
-                        self.saved_voice = None;
                         self.reload_saved(studio);
+                        if self.offered().is_empty() && self.saved_voice.is_none() && self.saved_offered() > 0 {
+                            self.saved_voice = Some(0);
+                        }
+                        self.set_count(self.cast.len(), true);
                         studio.notify(&tf("voices.removed", &[&voice.name]), false);
                     }
                     Err(error) => studio.notify(&error, true),
@@ -454,16 +571,11 @@ impl SpeechPane {
                 match *result {
                     Ok(voice) => {
                         self.new_voice = NewVoice::default();
-                        // The new voice lands at the head of the list, so
-                        // the one this sheet reads in is found again by
-                        // its id rather than kept by its row.
-                        let chosen = self
-                            .saved_voice
-                            .and_then(|row| self.saved.get(row))
-                            .map(|held| held.id.clone());
                         self.reload_saved(studio);
-                        self.saved_voice =
-                            chosen.and_then(|id| self.saved.iter().position(|held| held.id == id));
+                        if self.open && self.cast.is_empty() && self.clone_row() {
+                            self.saved_voice = self.saved.iter().position(|v| v.id == voice.id);
+                            self.use_sample = self.saved_voice.is_none();
+                        }
                         studio.notify(&tf("voices.saved", &[&voice.name]), false);
                     }
                     Err(error) => studio.notify(&error, true),
@@ -484,6 +596,7 @@ impl SpeechPane {
                 let index = index.max(0) as usize;
                 let named = self.offered().len();
                 let saved = self.saved_offered();
+                self.use_sample = false;
                 if index < named {
                     self.voice = index;
                     self.saved_voice = None;
@@ -514,6 +627,7 @@ impl SpeechPane {
                     self.language = self.default_language();
                 }
                 self.voice = self.voice_row(chosen);
+                self.set_count(self.cast.len(), true);
                 if self.sample_voice().is_none() {
                     self.saved_voice = None;
                 }
@@ -526,6 +640,7 @@ impl SpeechPane {
                 if code.is_some() && code != self.language {
                     self.language = code;
                     self.voice = self.voice_row(None);
+                    self.set_count(self.cast.len(), true);
                 }
             }
             SpeechMsg::SpeedChanged(speed) => {
@@ -543,6 +658,20 @@ impl SpeechPane {
                 }
             }
             SpeechMsg::UseSampleChanged(on) => self.use_sample = on,
+            SpeechMsg::HideSample => {
+                let samples = self.samples(studio);
+                if let Some((id, _)) = samples.get(self.sample) {
+                    self.hidden_samples.push(id.clone());
+                    self.sample = self.sample.min(samples.len().saturating_sub(2));
+                    self.reference_start = 0.0;
+                }
+            }
+            SpeechMsg::RestoreSamples => {
+                let selected = self.samples(studio).get(self.sample).map(|(id, _)| id.clone());
+                self.hidden_samples.clear();
+                self.sample = self.samples(studio).iter()
+                    .position(|(id, _)| Some(id) == selected.as_ref()).unwrap_or(0);
+            }
             SpeechMsg::SampleChanged(index) => {
                 self.sample = index.max(0) as usize;
                 self.reference_start = 0.0;
@@ -551,15 +680,20 @@ impl SpeechPane {
             // Stops the read. A pane of the dock stays where it is, with the
             // words still in it; only a sheet over the editor goes (#1025).
             SpeechMsg::Cancel => {
+                if let Some(cancel) = &self.dialogue_cancel {
+                    cancel.store(true, std::sync::atomic::Ordering::Release);
+                }
                 studio.host.speech.cancel();
                 concat_speech::apart::cancel_speech();
-                self.running = false;
+                self.running = self.dialogue_cancel.is_some();
                 if !studio.speech_docked {
                     self.open = false;
                 }
             }
             SpeechMsg::Progress(stage) => self.pace.report(stage),
             SpeechMsg::Finished(result) => {
+                self.turn = None;
+                self.dialogue_cancel = None;
                 self.running = false;
                 if let (Ok(_), Some((model, chars))) = (result.as_ref(), self.reading.take()) {
                     self.timings.keep(&model, self.pace.learned(chars));
@@ -632,6 +766,16 @@ impl SpeechPane {
     /// Reads the script on a worker: the WAV lands in the bin and on the
     /// timeline, at the title's start or at the playhead.
     fn run(&mut self, studio: &mut Studio) {
+        if self.running {
+            return;
+        }
+        let turns = match self.turns() {
+            Ok(t) => t,
+            Err(e) => {
+                self.message = e;
+                return;
+            }
+        };
         let text = self.text.trim().to_owned();
         if text.is_empty() {
             self.message = t("speech.nothingToReadYet");
@@ -651,7 +795,9 @@ impl SpeechPane {
             .saved_voice
             .filter(|_| !self.use_sample)
             .and_then(|row| self.saved.get(row));
-        let (voice, reference) = if let Some(saved) = saved {
+        let (voice, reference) = if let Some((_, voice, reference)) = turns.first() {
+            (*voice, reference.clone())
+        } else if let Some(saved) = saved {
             let Some(voice) = self.sample_voice() else {
                 self.message = t("speech.needsCloningModel");
                 return;
@@ -696,7 +842,7 @@ impl SpeechPane {
         };
         // Remembered: the voice chosen is the voice wanted next time. A
         // sample is a recording in one project, and is not.
-        if !self.use_sample && saved.is_none() {
+        if turns.is_empty() && !self.use_sample && saved.is_none() {
             studio.prefs.tts_voice = Some(voice);
             studio.prefs.save(&studio.host.dirs);
         }
@@ -722,16 +868,22 @@ impl SpeechPane {
             .per_unit
             .unwrap_or(reading_pace(self.family) / CHARS_PER_SECOND / self.rate());
         let mut plan = vec![(Stage::Loading, load)];
-        if matches!(self.family, Family::Chatterbox | Family::Pocket) {
+        if matches!(self.family, Family::Chatterbox | Family::Pocket)
+            || (self.family == Family::OmniVoice && (self.use_sample || saved.is_some()))
+        {
             plan.push((Stage::Reading, 0.3));
         }
         plan.push((Stage::Working, chars * per_char));
+        if !turns.is_empty() {
+            plan = vec![(Stage::Working, chars * per_char + load)];
+        }
         self.pace = Pace::new(plan);
         self.reading = Some((model.clone(), chars));
         let request = concat_speech::tts::SpeakRequest {
             model_id: model,
             voice,
             reference,
+            ref_text: None,
             text,
             speed: self.rate(),
             project,
@@ -742,30 +894,68 @@ impl SpeechPane {
         self.message.clear();
         let epoch = crate::host::project_epoch();
         let apart = self.family == Family::Kokoro;
+        let gap = [0, 150, 250, 500, 1000, 2000][self.gap.unwrap_or(2)];
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.dialogue_cancel = (!turns.is_empty()).then(|| cancel.clone());
+        let requests: Vec<_> = turns
+            .into_iter()
+            .map(
+                |(text, voice, reference)| concat_speech::tts::SpeakRequest {
+                    text,
+                    voice,
+                    reference,
+                    ..request.clone()
+                },
+            )
+            .collect();
         spawn_long_in_project(
             move || {
-                let report = move |stage: JobStage| {
-                    on_ui_in_project(epoch, move |studio, _, _| {
-                        studio.handle(Msg::Speech(SpeechMsg::Progress(stage)));
-                    });
+                let count = requests.len();
+                let speak = |i: usize, request: &concat_speech::tts::SpeakRequest| {
+                    if count > 0 {
+                        on_ui_in_project(epoch, move |studio, _, _| {
+                            studio.handle(Msg::Speech(SpeechMsg::Turn(i, count)))
+                        });
+                    }
+                    let report = move |stage: JobStage| {
+                        let stage = if count == 0 {
+                            stage
+                        } else if let JobStage::Working { done, next } = stage {
+                            JobStage::Working {
+                                done: (i as f32 + done) / count as f32,
+                                next: (i as f32 + next) / count as f32,
+                            }
+                        } else {
+                            return;
+                        };
+                        on_ui_in_project(epoch, move |studio, _, _| {
+                            studio.handle(Msg::Speech(SpeechMsg::Progress(stage)));
+                        });
+                    };
+                    // The many-voices model in a process of its own where the
+                    // machine can start one, as captions are: its runtime
+                    // failing there costs the read and never the editor.
+                    // CONCAT_SPEAK_IN_PROCESS keeps it here.
+                    let spoken = match apart
+                        .then(|| {
+                            std::env::var_os("CONCAT_SPEAK_IN_PROCESS")
+                                .is_none()
+                                .then(std::env::current_exe)
+                                .and_then(Result::ok)
+                        })
+                        .flatten()
+                        .and_then(|program| {
+                            concat_speech::apart::speak(&program, &dirs, request, report)
+                        }) {
+                        Some(spoken) => spoken?,
+                        None => speech.speak(&dirs, request, report)?,
+                    };
+                    Ok::<_, Halt>(spoken)
                 };
-                // The many-voices model in a process of its own where the
-                // machine can start one, as captions are: its runtime
-                // failing there costs the read and never the editor.
-                // CONCAT_SPEAK_IN_PROCESS keeps it here.
-                let spoken = match apart
-                    .then(|| {
-                        std::env::var_os("CONCAT_SPEAK_IN_PROCESS")
-                            .is_none()
-                            .then(std::env::current_exe)
-                            .and_then(Result::ok)
-                    })
-                    .flatten()
-                    .and_then(|program| {
-                        concat_speech::apart::speak(&program, &dirs, &request, report)
-                    }) {
-                    Some(spoken) => spoken?,
-                    None => speech.speak(&dirs, &request, report)?,
+                let spoken = if count == 0 {
+                    speak(0, &request)?
+                } else {
+                    concat_speech::dialogue::generate(&requests, gap, &cancel, speak)?
                 };
                 let summary = media::probe(&spoken.path)?;
                 Ok::<_, Halt>(summary)
@@ -824,12 +1014,17 @@ impl SpeechPane {
     /// speakers.
     fn sample_voice(&self) -> Option<i32> {
         match self.family {
-            Family::System | Family::Kokoro => None,
+            Family::System | Family::Kokoro | Family::PiperTe | Family::EdgeTts => None,
             Family::Chatterbox => Some(CHATTERBOX_CLONE),
             Family::Pocket => concat_speech::tts::pocket_clone(
                 self.language
                     .as_deref()
                     .unwrap_or(concat_speech::tts::POCKET_FIRST),
+            ),
+            Family::OmniVoice => concat_speech::tts::omnivoice_clone(
+                self.language
+                    .as_deref()
+                    .unwrap_or(concat_speech::tts::OMNIVOICE_FIRST),
             ),
         }
     }
@@ -838,7 +1033,7 @@ impl SpeechPane {
     /// sound in it, in the bin's order.
     pub fn samples<'a>(&self, studio: &'a Studio) -> Vec<(MediaId, &'a Media)> {
         doc_view::bin(studio.committed())
-            .filter(|(_, item)| item.has_sound)
+            .filter(|(id, item)| item.has_sound && !self.hidden_samples.contains(id))
             .collect()
     }
 
@@ -874,12 +1069,13 @@ impl SpeechPane {
         // what a sample is sent under, and the sample switch offers it.
         self.speakers
             .iter()
-            .filter(|speaker| speaker.family == self.family && !is_clone(speaker.id))
+            .filter(|speaker| speaker.family == self.family)
             .filter(|speaker| {
                 self.language.is_none()
                     || speaker.language.is_none()
                     || speaker.language == self.language
             })
+            .filter(|speaker| !is_clone(speaker.id))
             .collect()
     }
 
@@ -887,6 +1083,9 @@ impl SpeechPane {
     /// order: the language list. Empty for a model whose voices read
     /// whatever they are given.
     pub fn languages(&self) -> Vec<&str> {
+        if self.family == Family::OmniVoice {
+            return concat_speech::tts::OMNIVOICE_CODES.to_vec();
+        }
         let mut codes: Vec<&str> = Vec::new();
         for speaker in &self.speakers {
             if speaker.family == self.family
@@ -902,6 +1101,11 @@ impl SpeechPane {
     /// The language list's rows: each language in its own name, as a
     /// language list is read by someone looking for theirs.
     pub fn language_rows(&self) -> Vec<SharedString> {
+        if self.family == Family::OmniVoice {
+            return concat_speech::tts::OMNIVOICE_NAMES.iter()
+                .map(|(code, name)| SharedString::from(format!("{name} ({code})")))
+                .collect();
+        }
         self.languages()
             .into_iter()
             .map(|code| SharedString::from(language_name(code)))
@@ -912,7 +1116,7 @@ impl SpeechPane {
     fn language_of(&self, id: i32) -> Option<String> {
         self.speakers
             .iter()
-            .find(|speaker| speaker.id == id)
+            .find(|speaker| speaker.family == self.family && speaker.id == id)
             .and_then(|speaker| speaker.language.clone())
     }
 
@@ -935,6 +1139,9 @@ impl SpeechPane {
             Family::Kokoro => DEFAULT_KOKORO_VOICE,
             Family::Chatterbox => DEFAULT_CHATTERBOX_VOICE,
             Family::Pocket => DEFAULT_POCKET_VOICE,
+            Family::OmniVoice => DEFAULT_OMNIVOICE_VOICE,
+            Family::PiperTe => DEFAULT_PIPER_TE_VOICE,
+            Family::EdgeTts => DEFAULT_EDGE_TTS_VOICE,
         };
         wanted
             .and_then(|id| offered.iter().position(|voice| voice.id == id))
@@ -1045,6 +1252,9 @@ impl SpeechPane {
                 Family::Kokoro => t("speech.manyVoicesFast"),
                 Family::Chatterbox => t("speech.studioVoiceSlow"),
                 Family::Pocket => t("speech.quickVoiceFast"),
+                Family::OmniVoice => t("speech.omniVoiceLanguages"),
+                Family::PiperTe => t("speech.piperTeNote"),
+                Family::EdgeTts => t("speech.edgeTtsNote"),
             })
             .map(SharedString::from)
             .collect()
@@ -1090,6 +1300,8 @@ impl SpeechPane {
         let length = sample.map_or(0.0, length_of);
         let named = self.offered().len();
         SpeechSheetData {
+            dialogue: !self.cast.is_empty(),
+            gap: self.gap.unwrap_or(2) as i32,
             // The sheet, which is up only while the dock is not showing the
             // tool as its pane.
             open: self.open && !studio.dock.contains(PaneKind::Speech),
@@ -1098,6 +1310,9 @@ impl SpeechPane {
                 .saved_voice
                 .filter(|row| *row < self.saved_offered())
                 .map_or(self.voice, |row| named + row) as i32,
+            hidden_samples: !self.hidden_samples.is_empty(),
+            saved_id: self.saved_voice.and_then(|i| self.saved_rows().get(i))
+                .map(|v| v.id.as_str().into()).unwrap_or_default(),
             voice_count: (named + self.saved_offered()) as i32,
             style: self
                 .style
@@ -1125,6 +1340,9 @@ impl SpeechPane {
                 Family::Kokoro => 1,
                 Family::Chatterbox => 2,
                 Family::Pocket => 3,
+                Family::OmniVoice => 4,
+                Family::PiperTe => 5,
+                Family::EdgeTts => 6,
             },
             speed: self.speed,
             samples_offered: self.sample_voice().is_some(),
@@ -1141,11 +1359,15 @@ impl SpeechPane {
             ceiling: self.pace.ceiling,
             step: self.pace.step,
             left: self.pace.left,
-            stage: match self.pace.stage() {
-                Some(Stage::Fetching) => t("speech.downloadingLanguage"),
-                Some(Stage::Reading) => t("speech.readingTheSample"),
-                Some(Stage::Working) => t("speech.generatingVoice"),
-                _ => t("speech.loadingTheModel"),
+            stage: if let Some((i, n)) = self.turn {
+                format!("Dialogue · {i} / {n}")
+            } else {
+                match self.pace.stage() {
+                    Some(Stage::Fetching) => t("speech.downloadingLanguage"),
+                    Some(Stage::Reading) => t("speech.readingTheSample"),
+                    Some(Stage::Working) => t("speech.generatingVoice"),
+                    _ => t("speech.loadingTheModel"),
+                }
             }
             .into(),
             ready: !installed(&studio.settings.voices).is_empty(),
@@ -1191,11 +1413,11 @@ impl SpeechPane {
 
     /// The saved voices, read from disk again.
     pub fn reload_saved(&mut self, studio: &Studio) {
+        let chosen = self.saved_voice.and_then(|i| self.saved.get(i)).map(|v| v.id.clone());
         self.saved = voices::list(&voices::dir_in(&studio.host.dirs));
+        self.saved_voice = chosen.and_then(|id| self.saved.iter().position(|v| v.id == id));
         self.pictures.borrow_mut().clear();
-        if self.saved_voice.is_some_and(|row| row >= self.saved.len()) {
-            self.saved_voice = None;
-        }
+
     }
 
     /// The sheet, just opened, on what the Audio page's card names.
@@ -1239,7 +1461,10 @@ impl SpeechPane {
                             .iter()
                             .position(|model| family_of(&model.id) == family)
                     };
-                    match reads(Family::Pocket).or_else(|| reads(Family::Chatterbox)) {
+                    match reads(Family::Pocket)
+                        .or_else(|| reads(Family::OmniVoice))
+                        .or_else(|| reads(Family::Chatterbox))
+                    {
                         Some(row) => pick_model(self, row),
                         None => {
                             self.message = t("speech.needsCloningModel");
@@ -1428,10 +1653,38 @@ fn voice_label(name: &str) -> (String, String) {
 /// A voice's name, accent and gender, each on its own: empty where the
 /// name does not say.
 fn voice_parts(name: &str) -> (String, String, String) {
-    if name == "chatterbox_clone" || name == "pocket_clone" {
+    if name == "chatterbox_clone" || name == "pocket_clone" || name == "omnivoice_clone" {
         return (
             t("speech.theSelectedClipsVoice"),
             t("speech.readsVoiceHeardClip"),
+            String::new(),
+        );
+    }
+    if name == "omnivoice_default" {
+        return (
+            t("speech.omniVoiceAutoVoice"),
+            t("speech.omniVoiceNote"),
+            String::new(),
+        );
+    }
+    if name == "padmavathi" {
+        return (
+            "Padmavathi (తెలుగు)".to_owned(),
+            t("speech.piperTeFemale"),
+            String::new(),
+        );
+    }
+    if name == "venkatesh" {
+        return (
+            "Venkatesh (తెలుగు)".to_owned(),
+            t("speech.piperTeMale"),
+            String::new(),
+        );
+    }
+    if let Some(edge) = concat_speech::edge_tts::voice_by_key(name) {
+        return (
+            edge.display.to_owned(),
+            edge.detail.to_owned(),
             String::new(),
         );
     }
@@ -1474,6 +1727,7 @@ fn capitalised(text: &str) -> String {
 /// each reader finds theirs; the code itself for one this does not know.
 fn language_name(code: &str) -> String {
     match code {
+        "auto" => "Auto (600+ languages)",
         "en-US" => "English (US)",
         "en-GB" => "English (UK)",
         "en" => "English",
@@ -1481,11 +1735,29 @@ fn language_name(code: &str) -> String {
         "es" => "Español",
         "fr" => "Français",
         "hi" => "हिन्दी",
+        "te" => "తెలుగు",
         "it" => "Italiano",
         "ja" => "日本語",
+        "ko" => "한국어",
         "zh" => "中文",
         "pt-BR" => "Português (Brasil)",
         "pt" => "Português",
+        "ru" => "Русский",
+        "ar" => "العربية",
+        "bn" => "বাংলা",
+        "ur" => "اردو",
+        "fa" => "فارسی",
+        "tr" => "Türkçe",
+        "vi" => "Tiếng Việt",
+        "th" => "ไทย",
+        "id" => "Bahasa Indonesia",
+        "pl" => "Polski",
+        "nl" => "Nederlands",
+        "uk" => "Українська",
+        "he" => "עברית",
+        "hr" => "Hrvatski",
+        "hu" => "Magyar",
+        "az" => "Azərbaycanca",
         other => other,
     }
     .to_owned()
@@ -1531,6 +1803,46 @@ pub(crate) fn avatar_hue(name: &str) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{avatar_hue, avatar_letter, insert_tag, language_for_locale, voice_label};
+
+    #[test]
+    fn dialogue_cast_and_reset_preserve_script() {
+        use super::*;
+        let mut pane = SpeechPane {
+            family: Family::Pocket,
+            language: Some("en".into()),
+            speakers: (4000..4003)
+                .map(|id| VoiceInfo {
+                    id,
+                    name: id.to_string(),
+                    language: Some("en".into()),
+                    family: Family::Pocket,
+                    avatar: None,
+                })
+                .collect(),
+            text: "2: First\n1: Second\n3: Third".into(),
+            speed: 1.5,
+            gap: Some(4),
+            style: Some(2),
+            ..Default::default()
+        };
+        pane.set_count(3, false);
+        pane.cast.swap(0, 1);
+        let ids = |p: &SpeechPane| {
+            p.turns()
+                .unwrap()
+                .into_iter()
+                .map(|(_, id, _)| id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&pane), vec![4000, 4001, 4002]);
+        pane.reset_controls(0);
+        assert_eq!(ids(&pane), vec![4001, 4000, 4002]);
+        assert_eq!((pane.speed, pane.gap, pane.style), (1.0, None, None));
+        pane.set_count(2, false);
+        assert!(pane.turns().is_err());
+        pane.set_count(0, false);
+        assert!(pane.turns().unwrap().is_empty());
+    }
 
     /// An avatar is the first letter of the first name, in a colour the
     /// name settles: the same every time, one of the palette's eight.

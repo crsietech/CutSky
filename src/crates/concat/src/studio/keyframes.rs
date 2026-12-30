@@ -1281,17 +1281,67 @@ impl Studio {
                 .enter
                 .as_ref()
                 .map_or(0.5, |m| doc_view::len_secs(m.len)) as f32,
+            motion_in_delay: motion.enter_opts.delay as f32,
+            motion_in_speed: motion.enter_opts.speed as f32,
+            motion_in_intensity: motion.enter_opts.intensity as f32,
+            motion_in_direction: motion.enter_opts.direction as f32,
+            motion_in_easing: motion_ease_index(&motion.enter_opts.easing),
             motion_out: motion_place(motion.exit.as_ref().map(|m| m.name.as_str()), false),
             motion_out_seconds: motion
                 .exit
                 .as_ref()
                 .map_or(0.5, |m| doc_view::len_secs(m.len)) as f32,
+            motion_out_delay: motion.exit_opts.delay as f32,
+            motion_out_speed: motion.exit_opts.speed as f32,
+            motion_out_intensity: motion.exit_opts.intensity as f32,
+            motion_out_direction: motion.exit_opts.direction as f32,
+            motion_out_easing: motion_ease_index(&motion.exit_opts.easing),
             motion_loop: motion_place(motion.repeat.as_ref().map(|m| m.name.as_str()), true),
             motion_loop_seconds: motion
                 .repeat
                 .as_ref()
                 .map_or(1.0, |m| doc_view::len_secs(m.lap)) as f32,
             motion_loop_amount: motion.repeat.as_ref().map_or(1.0, |m| m.amount) as f32,
+            motion_loop_delay: motion.repeat_opts.delay as f32,
+            motion_loop_speed: motion.repeat_opts.speed as f32,
+            motion_loop_direction: motion.repeat_opts.direction as f32,
+            motion_loop_easing: motion_ease_index(&motion.repeat_opts.easing),
+            motion_loop_count: motion.repeat_opts.loop_count.unwrap_or(0) as i32,
+            anchor_x: picture.anchor_x as f32,
+            anchor_y: picture.anchor_y as f32,
+            locked: picture.locked,
+            hidden: picture.hidden,
+            has_sticker: picture.sticker.is_some(),
+            sticker_grouped: picture.sticker.as_ref().and_then(|s| s.group_id.as_ref()).is_some(),
+            sticker_editable_text: picture
+                .sticker
+                .as_ref()
+                .and_then(|s| s.editable_text.clone())
+                .unwrap_or_default()
+                .into(),
+            sticker_track_target: match picture
+                .sticker
+                .as_ref()
+                .map(|s| s.tracking_target.as_str())
+            {
+                Some("eyes") => 1,
+                Some("head") => 2,
+                Some("hands") => 3,
+                Some("body") => 4,
+                Some("object") => 5,
+                Some("vehicle") => 6,
+                _ => 0,
+            },
+            sticker_track_smooth: picture.sticker.as_ref().map_or(0.35, |s| s.tracking_smoothing as f32),
+            sticker_track_offset_x: picture.sticker.as_ref().map_or(0.0, |s| s.tracking_offset_x as f32),
+            sticker_track_offset_y: picture.sticker.as_ref().map_or(0.0, |s| s.tracking_offset_y as f32),
+            sticker_track_scale: picture.sticker.as_ref().map_or(true, |s| s.track_scale),
+            sticker_track_rotation: picture.sticker.as_ref().map_or(false, |s| s.track_rotation),
+            sticker_loop_duration: picture
+                .sticker
+                .as_ref()
+                .and_then(|s| s.loop_duration)
+                .unwrap_or(0.0) as f32,
             mask_x: mask_number(MaskNumber::X),
             mask_y: mask_number(MaskNumber::Y),
             mask_width: mask_number(MaskNumber::Width),
@@ -1676,10 +1726,12 @@ impl Studio {
             |studio, _, _, (key, result)| {
                 studio.region_job = None;
                 studio.cutout_jobs.remove(&key);
+                studio.activity.result("Smart brush",&result);
                 studio.pending_stroke = None;
                 match result {
                     Ok(()) => {
                         studio.request_preview();
+                        studio.notify(&t("studio.smartBrushDone"), false);
                         studio.ensure_regions();
                     }
                     Err(Halt::Cancelled) => {}
@@ -2015,14 +2067,33 @@ impl Studio {
             }
         }
         self.publish_transcript(app, models);
+        self.publish_motion(app);
+        self.publish_stickers(app);
         // The captions' look: the caption styles as cards, built-in and
         // installed, the same list the phone offers.
         let styles = concat_host::caption_styles::all(&self.host.dirs);
+        let want_cat = match self.captions.style_category {
+            1 => Some("lyrics"),
+            2 => Some("trending"),
+            3 => Some("gaming"),
+            4 => Some("aesthetic"),
+            5 => Some("classic"),
+            6 => Some("custom"),
+            _ => None,
+        };
+        let query = self.captions.style_search.trim().to_lowercase();
         let language = crate::i18n::current();
         let cards: Vec<crate::ui::CaptionStyleCard> = {
             let mut painted = self.captions.cards.borrow_mut();
             styles
                 .iter()
+                .filter(|style| want_cat.is_none_or(|cat| style.category() == cat))
+                .filter(|style| {
+                    query.is_empty()
+                        || style.id.to_lowercase().contains(&query)
+                        || style.name(&language).to_lowercase().contains(&query)
+                        || style.category().contains(&query)
+                })
                 .map(|style| {
                     painted
                         .entry(format!("{}|{language}", style.id))
@@ -2036,6 +2107,10 @@ impl Studio {
         let styles_global = app.global::<crate::ui::CaptionStyles>();
         if styles_global.get_picked_id().as_str() != picked {
             styles_global.set_picked_id(picked.into());
+        }
+        let cat_idx = self.captions.style_category as i32;
+        if styles_global.get_category_index() != cat_idx {
+            styles_global.set_category_index(cat_idx);
         }
         let editor = app.global::<Editor>();
         set_changed(
@@ -2072,8 +2147,21 @@ impl Studio {
             &models.speech_sample_details,
             self.speech.sample_detail_rows(self),
         );
-        app.global::<crate::ui::Speech>()
-            .set_data(self.speech.data(self));
+        {
+            use slint::Model;
+            let panel=app.global::<crate::ui::Speech>();
+            if !panel.get_cast_rows().iter().eq(self.speech.cast.iter().copied()) {
+                panel.set_cast_rows(slint::ModelRc::new(slint::VecModel::from(self.speech.cast.clone())));
+            }
+            if !self.speech.cast.is_empty() {
+                let mut names=self.speech.speaker_rows();
+                names.truncate(self.speech.cast_count());
+                if !panel.get_cast_voices().iter().eq(names.iter().cloned()) {
+                    panel.set_cast_voices(slint::ModelRc::new(slint::VecModel::from(names)));
+                }
+            }
+            panel.set_data(self.speech.data(self));
+        }
         app.set_new_voice(self.speech.new_voice_data());
         // The Audio page.
         sync(&models.sounds_mine, self.sounds.mine());
@@ -2209,6 +2297,39 @@ impl Studio {
                 !locked,
             ),
             action(
+                "render-selection",
+                "Render selection to one clip...".into(),
+                Glyph::Plus,
+                "",
+                !locked && self.selection.len() >= 2 && self.selection.iter().any(|s| s == id),
+            ),
+            action(
+                "group",
+                "Group clips (editable)".into(),
+                Glyph::Plus,
+                &keymap::label(&self.prefs, "compound"),
+                !locked && self.selection.len() >= 2 && self.selection.iter().any(|s| s == id),
+            ),
+            action(
+                "ungroup",
+                "Ungroup".into(),
+                Glyph::None,
+                "",
+                !locked
+                    && (clip
+                        .picture
+                        .sticker
+                        .as_ref()
+                        .and_then(|s| s.group_id.as_ref())
+                        .is_some()
+                        || self.selection.iter().any(|s| {
+                            self.clip(s)
+                                .and_then(|c| c.picture.sticker.as_ref())
+                                .and_then(|m| m.group_id.as_ref())
+                                .is_some()
+                        })),
+            ),
+            action(
                 "paste",
                 t("studio.paste"),
                 Glyph::Plus,
@@ -2267,6 +2388,20 @@ impl Studio {
                 &keymap::label(&self.prefs, "freeze"),
                 straddled && !locked && matches!(kind, Kind::Video | Kind::Image),
             ),
+            action(
+                "auto-silence",
+                "Auto cut silence (0.5 s+)".into(),
+                Glyph::Split,
+                "",
+                !locked && matches!(kind, Kind::Audio | Kind::Video) && doc_view::has_sound(self.doc(),clip),
+            ),
+            action(
+                "auto-split",
+                t("studio.autoSplitScenes"),
+                Glyph::Split,
+                "",
+                !locked && kind == Kind::Video,
+            ),
             // The picture restored and enlarged by the model: the row opens
             // the clip's Enhance in the inspector, whose switch runs it.
             action(
@@ -2300,6 +2435,119 @@ impl Studio {
                 "",
                 frameable,
             ));
+            if kind == Kind::Video {
+                rows.push(action(
+                    "auto-reframe",
+                    t("studio.autoReframe"),
+                    Glyph::Fit,
+                    "",
+                    frameable,
+                ));
+                rows.push(action(
+                    "make-short",
+                    t("studio.makeShort"),
+                    Glyph::Sparkle,
+                    "",
+                    frameable,
+                ));
+                rows.push(action(
+                    "track-camera",
+                    t("studio.trackCamera"),
+                    Glyph::Fit,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "track-point",
+                    t("studio.trackPoint"),
+                    Glyph::Frame,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-follow",
+                    t("studio.faceFollow"),
+                    Glyph::Fit,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "eye-follow",
+                    t("studio.eyeFollow"),
+                    Glyph::Fit,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "eye-contact",
+                    t("studio.eyeContact"),
+                    Glyph::Sparkle,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-blur",
+                    t("studio.faceBlur"),
+                    Glyph::EyeOff,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-spotlight",
+                    t("studio.faceSpotlight"),
+                    Glyph::Sparkle,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-smooth",
+                    t("studio.faceSmooth"),
+                    Glyph::Sparkle,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-whiten",
+                    t("studio.faceWhiten"),
+                    Glyph::Sparkle,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-eyes",
+                    t("studio.faceEyes"),
+                    Glyph::Sparkle,
+                    "",
+                    !locked,
+                ));
+                rows.push(action(
+                    "face-beauty",
+                    t("studio.faceBeauty"),
+                    Glyph::Sparkle,
+                    "",
+                    !locked,
+                ));
+            }
+            rows.push(rule());
+        }
+        if kind == Kind::Audio {
+            rows.push(action(
+                "auto-duck",
+                t("studio.autoDuck"),
+                Glyph::Volume,
+                "",
+                !locked,
+            ));
+            rows.push(rule());
+        }
+        if kind == Kind::Text {
+            rows.push(action(
+                "speak",
+                t("studio.textToSpeech"),
+                Glyph::Waveform,
+                "",
+                true,
+            ));
             rows.push(rule());
         }
         // One slot, two verbs: the sound is either on its picture or off it.
@@ -2324,6 +2572,23 @@ impl Studio {
                 !locked && can_detach && self.clip_has_sound(clip),
             ));
             rows.push(rule());
+        }
+        // Export the clicked clip, or each clip in the current selection.
+        if matches!(
+            kind,
+            Kind::Video | Kind::Audio | Kind::Image | Kind::Text | Kind::Shape
+        ) {
+            let count = if self.selection.iter().any(|held| held == id) {
+                self.selection.len()
+            } else {
+                1
+            };
+            let label = if count > 1 {
+                tf("studio.exportClips", &[&count])
+            } else {
+                t("studio.exportClip")
+            };
+            rows.push(action("export-clip", label, Glyph::Export, "", true));
         }
         // The clip's sound, written out as it plays, as a file of its own
         // in the bin. For anything with sound in it; a clip whose track is
@@ -2597,6 +2862,20 @@ impl Studio {
                     "",
                     true,
                 ),
+                row(
+                    "import-interchange",
+                    t("studio.importInterchange"),
+                    Glyph::Import,
+                    "",
+                    true,
+                ),
+                row(
+                    "export-interchange",
+                    t("studio.exportInterchange"),
+                    Glyph::Export,
+                    "",
+                    true,
+                ),
                 row("speech", t("studio.textToSpeech"), Glyph::Volume, "", true),
                 row(
                     "clear-cache",
@@ -2729,6 +3008,17 @@ impl Studio {
                     checked: doc_view::sequence(self.doc())
                         .is_some_and(|sequence| sequence.linkage),
                 },
+                MenuItemData {
+                    id: "free-position".into(),
+                    label: "Free clip position".into(),
+                    kind: MenuRow::Action,
+                    glyph: Glyph::None,
+                    shortcut: "".into(),
+                    enabled: true,
+                    danger: false,
+                    checkable: true,
+                    checked: self.free_clip_position,
+                },
             ],
             2 => vec![
                 row(
@@ -2757,6 +3047,92 @@ impl Studio {
                     checkable: true,
                     checked: self.preview_full(),
                 },
+                MenuItemData {
+                    id: "scopes".into(),
+                    label: t("studio.colorScopes").into(),
+                    kind: MenuRow::Action,
+                    glyph: Glyph::None,
+                    shortcut: "".into(),
+                    enabled: true,
+                    danger: false,
+                    checkable: true,
+                    checked: self.scopes_shown,
+                },
+                row(
+                    "use-frame-cards",
+                    t("studio.useFrameForCards"),
+                    Glyph::Image,
+                    "",
+                    true,
+                ),
+                row(
+                    "reset-cards-still",
+                    t("studio.resetCardsStill"),
+                    Glyph::Reset,
+                    "",
+                    true,
+                ),
+                rule(),
+                row("frame-youtube", t("studio.frameYouTube"), Glyph::None, "", true),
+                row("frame-reels", t("studio.frameReels"), Glyph::None, "", true),
+                row("frame-square", t("studio.frameSquare"), Glyph::None, "", true),
+                row("frame-portrait", t("studio.framePortrait"), Glyph::None, "", true),
+                rule(),
+                row("multicam-sync", t("studio.multicamSync"), Glyph::Waveform, "", true),
+                row("angle-1", t("studio.angle1"), Glyph::None, "", true),
+                row("angle-2", t("studio.angle2"), Glyph::None, "", true),
+                row("angle-3", t("studio.angle3"), Glyph::None, "", true),
+                row("diarize-captions", t("studio.diarizeCaptions"), Glyph::Waveform, "", true),
+                rule(),
+                row(
+                    "layout-editing",
+                    t("studio.layoutEditing"),
+                    Glyph::None,
+                    "",
+                    true,
+                ),
+                row(
+                    "layout-color",
+                    t("studio.layoutColor"),
+                    Glyph::None,
+                    "",
+                    true,
+                ),
+                row(
+                    "layout-audio",
+                    t("studio.layoutAudio"),
+                    Glyph::None,
+                    "",
+                    true,
+                ),
+                row(
+                    "layout-vertical",
+                    t("studio.layoutVertical"),
+                    Glyph::None,
+                    "",
+                    true,
+                ),
+                row(
+                    "layout-save-custom",
+                    t("studio.layoutSaveCustom"),
+                    Glyph::None,
+                    "",
+                    true,
+                ),
+                row(
+                    "layout-load-custom",
+                    t("studio.layoutLoadCustom"),
+                    Glyph::None,
+                    "",
+                    true,
+                ),
+                row(
+                    "reset-layout",
+                    t("studio.resetLayout"),
+                    Glyph::Reset,
+                    "",
+                    true,
+                ),
                 rule(),
                 // The bin's order, by its sort number: when added, by name,
                 // by type.
@@ -3054,14 +3430,11 @@ fn caption_style_card(
             .map(|card| load(&card.still))
             .unwrap_or_default(),
         frames: slint::ModelRc::new(slint::VecModel::from(frames)),
-        motion: match motion.map(|motion| &motion.kind) {
-            Some(concat_doc::model::WordMotionKind::Pop) => "pop",
-            Some(concat_doc::model::WordMotionKind::Bounce) => "bounce",
-            Some(concat_doc::model::WordMotionKind::Rise) => "rise",
-            Some(concat_doc::model::WordMotionKind::Fade) => "fade",
-            _ => "",
-        }
-        .into(),
+        motion: motion
+            .filter(|m| !matches!(m.kind, concat_doc::model::WordMotionKind::Unknown(_)))
+            .map(|m| m.kind.as_str())
+            .unwrap_or("")
+            .into(),
         motion_seconds: motion.map_or(0.0, |motion| motion.seconds as f32),
     }
 }
@@ -3113,4 +3486,15 @@ fn motion_place(kind: Option<&str>, looping: bool) -> i32 {
         })
     };
     place.map_or(-1, |place| place as i32)
+}
+
+fn motion_ease_index(name: &str) -> i32 {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "ease-in" => 1,
+        "ease-out" => 2,
+        "ease-in-out" | "ease" => 3,
+        "elastic" => 4,
+        "bounce" => 5,
+        _ => 0,
+    }
 }

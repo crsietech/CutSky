@@ -58,6 +58,7 @@ pub mod int8;
 pub mod mask;
 pub mod models;
 pub mod onnx;
+pub mod point_track;
 #[cfg(feature = "infer")]
 pub mod runtime;
 #[cfg(feature = "infer")]
@@ -72,7 +73,7 @@ pub use brush::{Brush, Embedding};
 #[cfg(feature = "infer")]
 pub use enhance::Enhancer;
 #[cfg(feature = "infer")]
-pub use faces::{Face, Faces};
+pub use faces::{Face, FaceSmoother, Faces};
 pub use mask::Mask;
 pub use models::ModelId;
 #[cfg(feature = "infer")]

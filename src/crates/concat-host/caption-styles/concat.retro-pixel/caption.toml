@@ -1,0 +1,43 @@
+# Retro arcade gaming caption: blocky uppercase Pixelify Sans in lime with
+# deep purple outline, hot yellow active word, and pink keywords.
+format = 1
+
+[caption]
+id = "concat.retro-pixel"
+name_key = "captionStyle.retroPixel"
+[caption.names]
+en = "Retro Pixel"
+
+[caption.samples]
+en = "PRESS START\nTO PLAY"
+fr = "APPUYEZ POUR\nJOUER"
+ja = "スタートして\nプレイ"
+ur = "کھیلنے کے لیے\nاسٹارٹ دبائیں"
+"zh-Hans" = "按下开始\n立即游玩"
+
+[layout]
+chars_per_line = 24
+lines = 1
+words_per_line = 4
+max_seconds = 3.0
+
+[look]
+font_family = "Pixelify Sans"
+font_weight = 400
+size = 1.08
+case = "upper"
+color = "#7dff6a"
+outline = "#1f0a3c"
+outline_width = 0.007
+shadow = true
+
+[words.spoken]
+color = "#ffe45e"
+scale = 1.12
+
+[words.keyword]
+color = "#ff5ec4"
+
+[motion]
+kind = "pop"
+seconds = 0.1

@@ -8,7 +8,9 @@ use concat_doc::model::{LaneId, Model};
 
 use crate::doc_view::{self, Kind};
 
-pub use concat_host::srt::{Cue, decode, parse, write};
+pub use concat_host::srt::{Cue, decode, write_for_path};
+#[cfg(test)]
+pub use concat_host::srt::{parse, write};
 
 /// The titles of the sequence showing as cues, in the order they come up:
 /// those on `lane`, or on every lane with none named. Each says its words

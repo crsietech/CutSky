@@ -91,6 +91,7 @@ mod speech;
 mod speed_curve_tests;
 mod stage;
 mod text;
+mod activity;
 mod toast;
 pub use toast::ToastState;
 mod vision;
@@ -1054,7 +1055,7 @@ same_with_models! {
     same_chain_choice: crate::ui::ChainChoiceData => options, values;
     same_transition_choice: crate::ui::TransitionChoiceData => options, values;
     same_key_row: crate::ui::KeyRowData => keys;
-    same_export: crate::ui::ExportData => resolutions, rates, rate_details;
+    same_export: crate::ui::ExportData => resolutions, rates, rate_details, clips;
     same_settings: crate::ui::SettingsData => shortcuts;
     same_relink: crate::ui::RelinkData => items;
     same_start: crate::ui::StartData => rate_options;
@@ -1187,6 +1188,8 @@ pub struct Studio {
     /// [`Studio::preview_full`], which knows there is no monitor on the
     /// launch screen.
     pub preview_full: bool,
+    /// Live color scopes overlay (RGB parade, luma waveform, histogram, vectorscope).
+    pub scopes_shown: bool,
     /// What the window was last told about it, and whether it already
     /// covered the screen before the preview asked: a window its person
     /// made full-screen stays so when the preview gives the screen back.
@@ -1262,7 +1265,7 @@ pub struct Studio {
     audition: Option<String>,
     /// Counts every change to the document. What the flattened clip list
     /// below is keyed on, so a frame of an unchanged document reuses it.
-    revision: u64,
+    pub(crate) revision: u64,
     /// The last flattening of the document for the monitor - titles
     /// included - and the revision and output size it was made at. Shared
     /// with the monitor by pointer, so it can keep its plan for as long as
@@ -1354,6 +1357,10 @@ pub struct Studio {
     pub captions: crate::panes::captions::CaptionsPane,
     /// The library's Transcript page.
     pub transcript: crate::panes::transcript::TranscriptPane,
+    /// The library's Motion Graphics Studio page.
+    pub motion: crate::panes::motion::MotionPane,
+    /// The library's AI Sticker Studio page.
+    pub stickers: crate::panes::stickers::StickersPane,
     pub speech: crate::panes::speech::SpeechPane,
     /// The library's Audio page: the user's own sounds.
     pub sounds: crate::panes::sounds::SoundsPane,
@@ -1457,6 +1464,9 @@ pub struct Studio {
     enhance_ticked: HashSet<String>,
     /// Reverse writing a clip's backwards copy, by clip: how far along.
     reverse_jobs: HashMap<String, f32>,
+    /// Clips currently rendering a face filter / Skin retouch copy.
+    activity: activity::Activity,
+    face_jobs: HashSet<String>,
     /// The merge of the selection being rendered, if one is.
     merging: Option<consolidate::Merging>,
     /// The smart stroke being read, by the same name, while one is.
@@ -1468,6 +1478,12 @@ pub struct Studio {
     /// Cutouts and smart strokes the app died working on, by their masks'
     /// folder: not started again by themselves, and said once a session.
     tripped_strokes: HashSet<std::path::PathBuf>,
+    /// When on, inspector edits and actions automatically target every
+    /// unlocked clip/section of the same family on the selected lane(s).
+    pub apply_all_sections: bool,
+    /// When on, clips can be moved freely on the stage and timeline without
+    /// snapping or tight position clamping.
+    pub free_clip_position: bool,
 }
 
 // ── conversions between the document and the window ─────────────────────
@@ -2394,6 +2410,21 @@ fn clip_edit_commands(item: ItemId, before: &Item, after: &Item, magnetic: bool)
     if now.motion != was.motion {
         patch.motion = Some(now.motion.clone());
     }
+    if now.anchor_x != was.anchor_x {
+        patch.anchor_x = Some(now.anchor_x);
+    }
+    if now.anchor_y != was.anchor_y {
+        patch.anchor_y = Some(now.anchor_y);
+    }
+    if now.locked != was.locked {
+        patch.locked = Some(now.locked);
+    }
+    if now.hidden != was.hidden {
+        patch.hidden = Some(now.hidden);
+    }
+    if now.sticker != was.sticker {
+        patch.sticker = Some(now.sticker.clone());
+    }
     if let Some(shape) = doc_view::shape(after)
         && doc_view::shape(before) != Some(shape)
     {
@@ -2906,6 +2937,9 @@ pub enum Confirm {
     RemoveTrack { lane: LaneId },
     /// Exporting over a file that is already at `path`.
     ReplaceExport { path: String },
+    /// Exporting multiple clips where `count` output files already exist
+    /// (starting with `first`).
+    ReplaceExports { count: usize, first: String },
     /// Writing subtitles over a file at `path` that the save dialog never
     /// asked about: `.srt` was added to the name it was given.
     ReplaceSubtitles { path: String },
@@ -3081,6 +3115,7 @@ impl Studio {
             confirm: None,
             transition_selected: None,
             preview_full: false,
+            scopes_shown: false,
             full_screen_shown: false,
             window_was_full: false,
             open_menu: -1,
@@ -3138,6 +3173,8 @@ impl Studio {
             project_sheet: crate::panes::project::ProjectPane::default(),
             captions: crate::panes::captions::CaptionsPane::default(),
             transcript: crate::panes::transcript::TranscriptPane::default(),
+            motion: crate::panes::motion::MotionPane::default(),
+            stickers: crate::panes::stickers::StickersPane::open(&host.dirs),
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
             source: None,
@@ -3172,10 +3209,14 @@ impl Studio {
             enhance_previewing: None,
             enhance_ticked: HashSet::new(),
             reverse_jobs: HashMap::new(),
+            activity: Default::default(),
+            face_jobs: HashSet::new(),
             merging: None,
             region_job: None,
             pending_stroke: None,
             tripped_strokes: HashSet::new(),
+            apply_all_sections: false,
+            free_clip_position: false,
             host,
         };
         studio.handle(crate::panes::Msg::Settings(

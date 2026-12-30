@@ -1,0 +1,49 @@
+# Electric synthwave lyrics: geometric grotesque with cyan, pink, and violet
+# rotating smoothly on each line as words rise into focus.
+format = 1
+
+[caption]
+id = "concat.lyrics-neon"
+name_key = "captionStyle.lyricsNeon"
+[caption.names]
+en = "Lyrics Neon"
+
+[caption.samples]
+en = "Midnight lyrics\nin neon hues"
+fr = "Paroles de nuit\nen teintes néon"
+ja = "ネオンに染まる\n真夜中の歌詞"
+ur = "نیون رنگوں میں\nرات کے بول"
+"zh-Hans" = "霓虹光影里的\n午夜歌词"
+
+[layout]
+chars_per_line = 30
+lines = 2
+max_seconds = 4.5
+
+[look]
+font_family = "Space Grotesk"
+font_weight = 700
+size = 1.04
+color = "#f8fafc"
+outline = "#09091a"
+outline_width = 0.005
+shadow = true
+line_height = 1.25
+
+[words.upcoming]
+opacity = 0.3
+
+[words.spoken]
+color = "#5ef2ff"
+scale = 1.08
+
+[words.other_line]
+opacity = 0.35
+
+[motion]
+kind = "rise"
+seconds = 0.2
+
+[variety]
+spoken_colors = ["#5ef2ff", "#ff5ca8", "#b388ff"]
+order = "sequence"

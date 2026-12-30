@@ -33,9 +33,11 @@ use crate::model::{
     Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
     Entry, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key, Lane, LaneId,
     LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape,
-    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey,
+    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, MotionEasing, MotionOpts,
+    Move, Nest, OrderKey,
     Param, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size,
-    Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash,
+    Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, StickerMeta, Stroke, StrokeAlign,
+    StrokeDash,
     Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
     VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
     WordVariety,
@@ -499,7 +501,29 @@ names!(MaskShape {
     Heart = "heart",
     Star = "star",
 });
-names!(WordMotionKind { Pop = "pop", Bounce = "bounce", Rise = "rise", Fade = "fade" });
+names!(WordMotionKind {
+    Pop = "pop",
+    Bounce = "bounce",
+    Rise = "rise",
+    Fade = "fade",
+    ScaleZoom = "scale-zoom",
+    Slide = "slide",
+    Elastic = "elastic",
+    Shake = "shake",
+    Rotate = "rotate",
+    BlurReveal = "blur-reveal",
+    Typewriter = "typewriter",
+    GlowPulse = "glow-pulse",
+    ColorFill = "color-fill",
+    LetterByLetter = "letter-by-letter",
+});
+names!(MotionEasing {
+    Linear = "linear",
+    EaseIn = "ease-in",
+    EaseOut = "ease-out",
+    Ease = "ease",
+    Spring = "spring",
+});
 names!(VarietyOrder { Sequence = "sequence", Shuffle = "shuffle" });
 names!(TextAlign { Left = "left", Center = "center", Right = "right" });
 names!(TextCase { Upper = "upper", Lower = "lower", Sentence = "sentence", Original = "original" });
@@ -1153,7 +1177,15 @@ part!(WordLooks {
     motion = None,
     variety = None,
 });
-part!(WordMotion { kind, seconds });
+part!(WordMotion {
+    kind,
+    seconds,
+    intensity = 1.0,
+    delay = 0.0,
+    easing = MotionEasing::EaseOut,
+    exit_kind = None,
+    exit_seconds = 0.0,
+});
 part!(WordVariety {
     colors,
     order = VarietyOrder::Sequence,
@@ -1167,11 +1199,19 @@ part!(SoundStream {
     title = String::new(),
 });
 
-over!(Motion = Motion::default(); enter, exit, repeat);
+over!(MotionOpts = MotionOpts::default();
+    delay, speed, intensity, direction, easing, loop_count);
+over!(Motion = Motion::default(); enter, exit, repeat, enter_opts, exit_opts, repeat_opts);
 over!(Sound = Sound::default(); volume, fade_in, fade_out, muted, keep_pitch, voice);
+over!(StickerMeta = StickerMeta::default();
+    sticker_id, category, editable_text, primary_color, accent_color, font_family,
+    outline_thickness, outline_color, shadow_radius, shadow_opacity, glow_intensity, glow_color,
+    ai_prompt, ai_style, ai_provider, tracking_target, tracking_smoothing, tracking_offset_x,
+    tracking_offset_y, track_scale, track_rotation, perspective_x, perspective_y, group_id,
+    loop_duration, optional_sfx);
 over!(Picture = Picture::default();
     offset_x, offset_y, scale, rotation, stretch_x, stretch_y, opacity, flip_h, flip_v, blend,
-    crop, cutout, stabilize, background, motion);
+    crop, cutout, stabilize, background, motion, anchor_x, anchor_y, locked, hidden, sticker);
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,

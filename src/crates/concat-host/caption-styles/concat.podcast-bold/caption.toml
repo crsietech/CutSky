@@ -1,0 +1,43 @@
+# Crisp two-line podcast clip caption: ultra-bold Inter with electric lime
+# emphasis on the active word and dimmed second line.
+format = 1
+
+[caption]
+id = "concat.podcast-bold"
+name_key = "captionStyle.podcastBold"
+[caption.names]
+en = "Podcast Bold"
+
+[caption.samples]
+en = "Bold clips built\nfor your feed"
+fr = "Des extraits forts\npour votre fil"
+ja = "目を引く\nトーク字幕"
+ur = "آپ کی فیڈ کے لیے\nواضح کلپس"
+"zh-Hans" = "为信息流打造的\n醒目字幕"
+
+[layout]
+chars_per_line = 26
+lines = 2
+words_per_line = 4
+max_seconds = 3.5
+
+[look]
+font_family = "Inter"
+font_weight = 900
+size = 1.08
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.006
+shadow = true
+line_height = 1.18
+
+[words.spoken]
+color = "#a3ff12"
+scale = 1.08
+
+[words.other_line]
+opacity = 0.6
+
+[motion]
+kind = "rise"
+seconds = 0.14

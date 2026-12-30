@@ -1,0 +1,49 @@
+format = 1
+
+[caption]
+id = "concat.spotify-lyrics"
+name_key = "captionStyle.spotifyLyrics"
+[caption.names]
+en = "Spotify Lyrics"
+
+[caption.samples]
+en = "Feel the rhythm\nfollow the night"
+fr = "Suis le rythme\ndans la nuit"
+ja = "リズムを感じて\n夜へ進もう"
+ur = "تال کو محسوس کریں\nرات کے ساتھ چلیں"
+"zh-Hans" = "感受节奏\n跟随夜色"
+
+[layout]
+chars_per_line = 30
+lines = 2
+max_seconds = 4.5
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+size = 1.06
+color = "#ffffff"
+case = "original"
+shadow = false
+plate = "#111827cc"
+plate_radius = 0.16
+line_height = 1.24
+
+[words.upcoming]
+opacity = 0.32
+
+[words.spoken]
+color = "#1db954"
+scale = 1.05
+
+[words.said]
+color = "#f8fafc"
+
+[words.other_line]
+opacity = 0.35
+
+[motion]
+kind = "slide"
+seconds = 0.2
+intensity = 0.7
+easing = "ease-out"

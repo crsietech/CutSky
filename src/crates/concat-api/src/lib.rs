@@ -1461,9 +1461,9 @@ impl Api {
         let look = caption_look(placement, size)?;
         let bytes = std::fs::read(file)
             .map_err(|error| ApiError::invalid(format!("could not read the subtitles: {error}")))?;
-        let cues = concat_host::srt::parse(&concat_host::srt::decode(&bytes));
+        let cues = concat_host::srt::parse_any_timed(&concat_host::srt::decode(&bytes));
         let Some(command) =
-            concat_host::captions::place_captions(concat_host::srt::to_captions(cues), look, None)
+            concat_host::captions::place_captions(concat_host::srt::to_timed_captions(cues), look, None)
         else {
             return Err(ApiError::invalid("there are no subtitles in the file"));
         };
@@ -1478,6 +1478,9 @@ impl Api {
             concat_speech::tts::Family::Kokoro => "kokoro".to_owned(),
             concat_speech::tts::Family::System => "system".to_owned(),
             concat_speech::tts::Family::Pocket => "pocket".to_owned(),
+            concat_speech::tts::Family::OmniVoice => "omnivoice".to_owned(),
+            concat_speech::tts::Family::PiperTe => "piper-telugu".to_owned(),
+            concat_speech::tts::Family::EdgeTts => "edge-tts".to_owned(),
         };
         Ok(ModelsInfo {
             transcribers: heard
@@ -1626,6 +1629,7 @@ impl Api {
             model_id: model,
             voice,
             reference: None,
+            ref_text: None,
             text,
             speed: speed.unwrap_or(1.0),
             project: project.clone(),
@@ -2363,12 +2367,9 @@ impl Api {
                                 .collect()
                         })
                         .unwrap_or_default(),
-                    motion: motion.and_then(|motion| match motion.kind {
-                        concat_doc::model::WordMotionKind::Pop => Some("pop".to_owned()),
-                        concat_doc::model::WordMotionKind::Bounce => Some("bounce".to_owned()),
-                        concat_doc::model::WordMotionKind::Rise => Some("rise".to_owned()),
-                        concat_doc::model::WordMotionKind::Fade => Some("fade".to_owned()),
+                    motion: motion.and_then(|motion| match &motion.kind {
                         concat_doc::model::WordMotionKind::Unknown(_) => None,
+                        kind => Some(kind.as_str().to_owned()),
                     }),
                     motion_seconds: motion.map(|motion| motion.seconds),
                 }
@@ -3445,29 +3446,25 @@ mod tests {
         let styles = serde_json::to_value(ok(api.dispatch(request))).expect("serialises");
         let styles = styles.as_array().expect("a list");
         let ids: Vec<&str> = styles.iter().filter_map(|s| s["id"].as_str()).collect();
-        assert_eq!(
-            ids,
-            [
-                "concat.classic",
-                "concat.highlight",
-                "concat.karaoke",
-                "concat.pop",
-                "concat.flash",
-                "concat.box",
-                "concat.subtle"
-            ]
-        );
-        assert_eq!(styles[1]["name"], "Highlight");
-        assert_eq!(styles[1]["nameKey"], "captionStyle.highlight");
-        assert_eq!(styles[1]["look"]["wordLooks"]["spoken"]["color"], "#ffd60a");
-        assert!(styles[0]["look"].get("wordLooks").is_none());
-        assert_eq!(styles[3]["look"]["wordLooks"]["motion"]["kind"], "pop");
-        assert_eq!(styles[3]["layout"]["wordsPerLine"], 3);
-        assert_eq!(styles[3]["motion"], "pop");
-        assert_eq!(styles[4]["layout"]["wordsPerLine"], 1);
-        assert_eq!(styles[6]["layout"]["linesPerScreen"], 2);
-        assert_eq!(styles[0]["look"]["content"], "");
-        assert_eq!(styles[3]["sample"], "Every word\npops in");
+        let expected_builtins: Vec<&str> = concat_host::caption_styles::builtins()
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect();
+        assert_eq!(ids, expected_builtins);
+        assert!(ids.len() >= 40);
+        // Custom lyric packages can be inserted ahead of the standard styles.
+        let by_id = |id: &str| styles.iter().find(|style| style["id"] == id).unwrap();
+        assert_eq!(by_id("concat.highlight")["name"], "Highlight");
+        assert_eq!(by_id("concat.highlight")["nameKey"], "captionStyle.highlight");
+        assert_eq!(by_id("concat.highlight")["look"]["wordLooks"]["spoken"]["color"], "#ffd60a");
+        assert!(by_id("concat.classic")["look"].get("wordLooks").is_none());
+        assert_eq!(by_id("concat.pop")["look"]["wordLooks"]["motion"]["kind"], "pop");
+        assert_eq!(by_id("concat.pop")["layout"]["wordsPerLine"], 3);
+        assert_eq!(by_id("concat.pop")["motion"], "pop");
+        assert_eq!(by_id("concat.flash")["layout"]["wordsPerLine"], 1);
+        assert_eq!(by_id("concat.subtle")["layout"]["linesPerScreen"], 2);
+        assert_eq!(by_id("concat.classic")["look"]["content"], "");
+        assert_eq!(by_id("concat.pop")["sample"], "Every word\npops in");
         for style in styles {
             let preview = style["preview"].as_str().expect("a card");
             assert!(std::path::Path::new(preview).is_file(), "{preview}");
@@ -3484,13 +3481,14 @@ mod tests {
             serde_json::from_value(json!({ "method": "captions.styles", "language": "fr-CA" }))
                 .expect("parses");
         let french = serde_json::to_value(ok(api.dispatch(request))).expect("serialises");
-        assert_eq!(french[3]["sample"], "Chaque mot\njaillit");
+        let pop = ids.iter().position(|id| *id == "concat.pop").unwrap();
+        assert_eq!(french[pop]["sample"], "Chaque mot\njaillit");
         let request: Request = serde_json::from_value(
             json!({ "method": "captions.styles", "language": "zh-Hant-TW" }),
         )
         .expect("parses");
         let chinese = serde_json::to_value(ok(api.dispatch(request))).expect("serialises");
-        assert_eq!(chinese[3]["sample"], "每個詞\n跳出來");
+        assert_eq!(chinese[pop]["sample"], "每個詞\n跳出來");
     }
 
     /// Freeze splits a picture and holds it in one undo step; reverse and

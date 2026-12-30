@@ -1,0 +1,41 @@
+format = 1
+[caption]
+id = "concat.lyric-rainstorm"
+name_key = "captionStyle.lyricRainstorm"
+[caption.names]
+en = "Rainstorm"
+[caption.samples]
+en = "Feel the\nrain fall"
+fr = "Sens tomber\nla pluie"
+ja = "雨を\n感じて"
+ur = "بارش کو\nمحسوس کرو"
+zh-Hans = "感受\n雨落"
+
+[layout]
+chars_per_line = 16
+lines = 2
+words_per_line = 2
+max_seconds = 4.04
+
+[look]
+font_family = "Arial Black"
+font_weight = 900
+case = "original"
+size = 1.12
+color = "#ffffff"
+line_height = 1.06
+shadow = true
+
+[words.upcoming]
+opacity = 0.48
+[words.spoken]
+color = "#b6e5ff"
+scale = 1.1
+[words.said]
+color = "#ffffff"
+opacity = 1.0
+[words.other_line]
+opacity = 0.9
+[motion]
+kind = "bounce"
+seconds = 0.16

@@ -325,16 +325,70 @@ impl WordLooks {
     }
 }
 
-/// How the spoken word comes in.
+/// How the spoken word comes in (and optionally exits).
 #[derive(Clone, PartialEq, Debug)]
 pub struct WordMotion {
-    /// The move.
+    /// The entrance/active move.
     pub kind: WordMotionKind,
     /// How long it takes, from the word's start; not below zero.
     pub seconds: f64,
+    /// Amplitude multiplier (`0.1..=3.0`, default `1.0`).
+    pub intensity: f64,
+    /// Optional start delay in seconds (`0.0..=2.0`, default `0.0`).
+    pub delay: f64,
+    /// Easing curve for the animation.
+    pub easing: MotionEasing,
+    /// Optional exit animation played at the end of the word's window.
+    pub exit_kind: Option<WordMotionKind>,
+    /// Exit animation duration in seconds (`0.0..=2.0`, default `0.0`).
+    pub exit_seconds: f64,
 }
 
-/// The ways a spoken word comes in.
+impl Default for WordMotion {
+    fn default() -> Self {
+        Self {
+            kind: WordMotionKind::Pop,
+            seconds: 0.2,
+            intensity: 1.0,
+            delay: 0.0,
+            easing: MotionEasing::EaseOut,
+            exit_kind: None,
+            exit_seconds: 0.0,
+        }
+    }
+}
+
+impl WordMotion {
+    /// Constructs a motion with default intensity (`1.0`), delay (`0.0`),
+    /// `EaseOut` easing, and no exit animation.
+    pub fn simple(kind: WordMotionKind, seconds: f64) -> Self {
+        Self {
+            kind,
+            seconds,
+            ..Self::default()
+        }
+    }
+}
+
+/// Easing curves for caption word animations.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+pub enum MotionEasing {
+    /// Constant speed.
+    Linear,
+    /// Starts slowly and accelerates.
+    EaseIn,
+    /// Starts quickly and decelerates smoothly.
+    #[default]
+    EaseOut,
+    /// Smooth ease in and out.
+    Ease,
+    /// Overshooting spring curve.
+    Spring,
+    /// An easing this build does not know: falls back to `EaseOut`.
+    Unknown(Raw),
+}
+
+/// The ways a spoken word animates in/out.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum WordMotionKind {
     /// Grows past its size and settles, about its centre.
@@ -345,8 +399,90 @@ pub enum WordMotionKind {
     Rise,
     /// Fades in.
     Fade,
+    /// Smooth scale zoom toward full size.
+    ScaleZoom,
+    /// Horizontal slide into place.
+    Slide,
+    /// Elastic spring overshoot scale & vertical settle.
+    Elastic,
+    /// Energetic micro-shake around the word's resting position.
+    Shake,
+    /// Slight rotational snap settle.
+    Rotate,
+    /// Soft focus-in opacity & subtle shrink reveal.
+    BlurReveal,
+    /// Crisp typewriter step-reveal.
+    Typewriter,
+    /// Subtle rhythmic glow/scale pulse.
+    GlowPulse,
+    /// Progressive karaoke-style color fill sweep emphasis.
+    ColorFill,
+    /// Staggered letter-by-letter appearance cadence.
+    LetterByLetter,
     /// A move this build does not know: drawn at once.
     Unknown(Raw),
+}
+
+impl WordMotionKind {
+    /// Stable wire/TOML slug for this animation kind.
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Pop => "pop",
+            Self::Bounce => "bounce",
+            Self::Rise => "rise",
+            Self::Fade => "fade",
+            Self::ScaleZoom => "scale-zoom",
+            Self::Slide => "slide",
+            Self::Elastic => "elastic",
+            Self::Shake => "shake",
+            Self::Rotate => "rotate",
+            Self::BlurReveal => "blur-reveal",
+            Self::Typewriter => "typewriter",
+            Self::GlowPulse => "glow-pulse",
+            Self::ColorFill => "color-fill",
+            Self::LetterByLetter => "letter-by-letter",
+            Self::Unknown(raw) => raw.as_str(),
+        }
+    }
+
+    /// Parses a wire/TOML slug into a known [`WordMotionKind`].
+    pub fn parse(slug: &str) -> Option<Self> {
+        Some(match slug.trim() {
+            "pop" => Self::Pop,
+            "bounce" => Self::Bounce,
+            "rise" => Self::Rise,
+            "fade" => Self::Fade,
+            "scale-zoom" | "zoom" | "scale_zoom" => Self::ScaleZoom,
+            "slide" => Self::Slide,
+            "elastic" | "spring" => Self::Elastic,
+            "shake" => Self::Shake,
+            "rotate" | "rotation" => Self::Rotate,
+            "blur-reveal" | "blur" | "blur_reveal" => Self::BlurReveal,
+            "typewriter" => Self::Typewriter,
+            "glow-pulse" | "glow" | "glow_pulse" => Self::GlowPulse,
+            "color-fill" | "fill" | "color_fill" => Self::ColorFill,
+            "letter-by-letter" | "letters" | "letter_by_letter" => Self::LetterByLetter,
+            _ => return None,
+        })
+    }
+
+    /// Every built-in animation kind in picker order.
+    pub const ALL: &'static [Self] = &[
+        Self::Pop,
+        Self::Bounce,
+        Self::Rise,
+        Self::Fade,
+        Self::ScaleZoom,
+        Self::Slide,
+        Self::Elastic,
+        Self::Shake,
+        Self::Rotate,
+        Self::BlurReveal,
+        Self::Typewriter,
+        Self::GlowPulse,
+        Self::ColorFill,
+        Self::LetterByLetter,
+    ];
 }
 
 /// Spoken colours the captions of a lane take one after another, so two
