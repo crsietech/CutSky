@@ -309,6 +309,10 @@ impl Ed<'_> {
         let window_end = item.offset + item.len;
         let neighbours: Vec<(ItemId, Tick, Tick)> =
             self.d.items.index().on_lane(item.lane).collect();
+        let next_start = || neighbours.iter()
+            .filter(|(other, start, _)| *other != id && *start >= end)
+            .map(|(_, start, _)| *start)
+            .min();
         match edge {
             Edge::Tail => {
                 let mut change = delta;
@@ -318,12 +322,7 @@ impl Ed<'_> {
                     change = change.min(high - window_end);
                 }
                 if !ripple {
-                    let next = neighbours
-                        .iter()
-                        .filter(|(other, start, _)| *other != id && *start >= end)
-                        .map(|(_, start, _)| *start)
-                        .min();
-                    if let Some(next) = next {
+                    if let Some(next) = next_start() {
                         change = change.min(next - end);
                     }
                 }
@@ -344,7 +343,17 @@ impl Ed<'_> {
                 if let Some(low) = low {
                     shift = shift.max(low - item.offset);
                 }
-                if !ripple {
+                // At timeline zero there is no room on the left. A still or
+                // looping GIF can instead grow into the available gap at the end.
+                let pinned = item.start == Tick::ZERO && shift < TickDur::ZERO
+                    && low.is_none() && high.is_none()
+                    && matches!(&item.content, Content::Media(cut) if self.d.media.get(cut.media)
+                        .is_some_and(|file| file.kind == MediaKind::Image || file.gif_period().is_some()));
+                if !ripple && pinned {
+                    if let Some(next) = next_start() {
+                        shift = shift.max(end - next);
+                    }
+                } else if !ripple {
                     shift = shift.max(Tick::ZERO - item.start);
                     let previous = neighbours
                         .iter()
@@ -364,7 +373,7 @@ impl Ed<'_> {
                 self.update(id, |item| {
                     item.offset += shift;
                     item.len = len;
-                    if !ripple {
+                    if !ripple && !pinned {
                         item.start += shift;
                     }
                 })?;

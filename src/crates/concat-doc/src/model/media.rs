@@ -185,6 +185,25 @@ pub enum MediaOrigin {
     Unknown(Raw),
 }
 
+impl Media {
+    /// Animated GIFs are probed as video. Their duration describes one
+    /// cycle, not a hard limit on how long the timeline can show them.
+    pub fn gif_period(&self) -> Option<TickLen> {
+        if self.kind == MediaKind::Video
+            && !self.has_sound
+            && (self.video_codec.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("gif"))
+                || std::path::Path::new(&self.path)
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gif")))
+        {
+            self.length
+        } else {
+            None
+        }
+    }
+}
+
 impl Weigh for Media {
     fn weight(&self) -> usize {
         let streams: usize = self

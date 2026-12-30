@@ -111,8 +111,12 @@ fn source_length(m: &Model, item: &Item) -> Option<Option<TickLen>> {
     match &item.content {
         Content::Media(cut) => {
             let file = m.media.get(cut.media)?;
-            if file.kind == MediaKind::Image {
-                return Some(None);
+            if (file.kind == MediaKind::Image || file.gif_period().is_some())
+                && !cut.enhanced.as_ref().is_some_and(|copy| copy.on)
+                && matches!(cut.time, TimeMap::Linear { .. })
+            {
+                // Some(None) still imposes a lower bound at source zero.
+                return None;
             }
             Some(file.length)
         }

@@ -974,6 +974,7 @@ fn media_cut(cx: &mut Check<'_>, id: ItemId, cut: &MediaCut, window: Option<(Tic
     // out of.
     if let Some((low, high)) = shown
         && file.kind != MediaKind::Image
+        && (copy.is_some() || file.gif_period().is_none())
     {
         let mut inside = low >= Tick::ZERO && file.length.is_none_or(|l| high <= Tick::ZERO + l);
         if let Some((start, length)) = copy {

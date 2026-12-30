@@ -199,11 +199,22 @@ fn clip_of(
                 _ => (media.as_ref(), 0.0),
             };
             let timing = timing_of(&cut.time, item);
+            let gif_period = if cut.enhanced.as_ref().is_some_and(|copy| copy.on) {
+                None
+            } else {
+                media.gif_period().map(len)
+            };
+            let loop_duration = item.picture.sticker.as_ref()
+                .and_then(|s| s.loop_duration)
+                .filter(|d| d.is_finite() && *d > 0.0)
+                .or(gif_period);
+            // Preserve the phase of existing frames when extending left.
+            let source = timing.source_start - shift;
             Some(ExportClip {
                 path: file.path.clone(),
                 audio_stream: cut.stream,
                 color_range: file.range.as_ref().and_then(crate::engine_range),
-                source_start: (timing.source_start - shift).max(0.0),
+                source_start: loop_duration.map_or(source.max(0.0), |d| source.rem_euclid(d)),
                 hidden: item.picture.hidden,
                 muted: item.sound.muted,
                 volume: base(item, &item.sound.volume),
@@ -274,7 +285,7 @@ fn clip_of(
                     _ => String::new(),
                 },
                 anchor: [item.picture.anchor_x, item.picture.anchor_y],
-                loop_duration: item.picture.sticker.as_ref().and_then(|s| s.loop_duration),
+                loop_duration,
                 voice: voice_of(item, file, cut.stream, kind, project_dir),
                 ..blank(kind)
             })
@@ -700,13 +711,17 @@ mod tests {
     /// A document with one timeline and a ten-second file on it at two
     /// seconds in.
     fn one_clip() -> (Document<Model>, SequenceId) {
+        with_media(video("/a.mp4", 10))
+    }
+
+    fn with_media(file: Media) -> (Document<Model>, SequenceId) {
         let mut document = Document::new();
         run(&mut document, Command::AddTimeline);
         let sequence = document.view.showing.expect("a timeline shows");
         let media = run(
             &mut document,
             Command::AddMedia {
-                media: video("/a.mp4", 10),
+                media: file,
             },
         )
         .created
@@ -720,6 +735,24 @@ mod tests {
             },
         );
         (document, sequence)
+    }
+
+    #[test]
+    fn extending_a_gif_left_keeps_the_original_frames_in_phase() {
+        let mut gif = video("/loop.gif", 3);
+        gif.has_sound = false;
+        let (mut document, sequence) = with_media(gif);
+        let item = document.items.ids().next().unwrap();
+        run(&mut document, Command::TrimClip {
+            item,
+            edge: commands::Edge::Head,
+            delta: concat_doc::TickDur::new(-concat_doc::TICKS_PER_SECOND),
+            ripple: false,
+        });
+        let flat = clips(&document, sequence, None);
+        assert_eq!(flat[0].loop_duration, Some(3.0));
+        assert_eq!(flat[0].source_start, 2.0);
+        assert_eq!(flat[0].duration, 4.0);
     }
 
     #[test]

@@ -1091,6 +1091,47 @@ fn a_tail_trim_stops_at_the_file_and_the_next_clip() {
 }
 
 #[test]
+fn still_and_gif_trims_can_extend_past_the_original_window() {
+    let mut gif = video("animation.GIF", 2.0);
+    gif.has_sound = false;
+    for file in [still("photo.jpg"), gif] {
+        let mut h = project();
+        let media = add_media(&mut h, file);
+        let id = clip_at(&mut h, media, 3.0);
+        let original_end = end(&item(&h, id));
+        for (edge, delta) in [(Edge::Head, -1.0), (Edge::Tail, 5.0)] {
+            exec(&mut h, Command::TrimClip {
+                item: id, edge, delta: dur(delta), ripple: false,
+            });
+        }
+        let extended = item(&h, id);
+        assert_eq!(extended.start, secs(2.0));
+        assert_eq!(extended.offset, secs(-1.0));
+        assert_eq!(end(&extended), original_end + dur(5.0));
+    }
+}
+
+#[test]
+fn extending_at_zero_respects_the_next_clip_and_its_left_boundary() {
+    let mut h = project();
+    let mut gif = video("loop.gif", 2.0);
+    gif.has_sound = false;
+    let media = add_media(&mut h, gif);
+    let first = clip_at(&mut h, media, 0.0);
+    let photo = add_media(&mut h, still("photo.jpg"));
+    let second = clip_at(&mut h, photo, 4.0);
+    assert_eq!(item(&h, first).lane, item(&h, second).lane);
+    for id in [first, second] {
+        exec(&mut h, Command::TrimClip {
+            item: id, edge: Edge::Head, delta: dur(-6.0), ripple: false,
+        });
+    }
+    assert_eq!(item(&h, first).start, secs(0.0));
+    assert_eq!(end(&item(&h, first)), secs(4.0));
+    assert_eq!(item(&h, second).start, secs(4.0));
+}
+
+#[test]
 fn a_head_trim_moves_the_window_and_the_start() {
     let mut h = project();
     let a = add_media(&mut h, video("a", 4.0));
