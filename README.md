@@ -6,17 +6,17 @@ CutSky is an open-source desktop video editor maintained by [Ramesh](https://git
 
 [Downloads](https://github.com/crsietech/CutSky/releases) · [Browse 280 presets](docs/CATALOG.md) · [Sticker Studio](docs/STICKER_STUDIO.md) · [Report a problem](https://github.com/crsietech/CutSky/issues) · [Website](https://crsie.com)
 
-## Get the desktop app
+## Get the desktop app · 0.2.14 preview 1
 
 Check [Releases](https://github.com/crsietech/CutSky/releases) for published files and [Actions](https://github.com/crsietech/CutSky/actions/workflows/cutsky.yml) for build progress. Only files attached to a release are available for public download. This is a preview. Back up existing projects before editing them.
 
 | System | Build target | How to open it |
 | --- | --- | --- |
-| Windows | x64 installer | Run the unsigned setup, then search Start for **CutSky**. |
-| macOS | Apple silicon and Intel disk images | Choose arm64 for Apple silicon or x86_64 for Intel. Copy CutSky to Applications. Preview builds are not notarized. |
-| Linux | x86_64 and ARM64 archives | Extract the whole archive and run `./CutSky` inside it. Keep the adjacent libraries in place. |
+| Windows | [x64 installer](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-0.2.14-windows-x86_64-Setup.exe) | Run the unsigned setup, then search Start for **CutSky**. |
+| macOS | Apple silicon and Intel pending | [Check build progress](https://github.com/crsietech/CutSky/actions/workflows/cutsky.yml). No Mac download has been published yet. |
+| Linux | [x64 archive](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-0.2.14-linux-x86_64.tar.gz) · [ARM64 archive](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-0.2.14-linux-aarch64.tar.gz) | Extract the whole archive and run `./CutSky` inside it. Keep the adjacent libraries in place. |
 
-The desktop releases do not include Android or iOS apps. The preview has no automatic installer updates.
+Each package has a matching SHA-256 checksum on the [release page](https://github.com/crsietech/CutSky/releases/tag/v0.2.14-preview.1). The desktop releases do not include Android or iOS apps. The preview has no automatic installer updates.
 
 ## Start a project
 
