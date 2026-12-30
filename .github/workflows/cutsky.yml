@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 190
+    timeout-minutes: 330
     env:
       GGML_BACKEND_DL: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
       GGML_VULKAN: ${{ matrix.platform == 'windows' && matrix.ggml == 'variants' && 'ON' || 'OFF' }}
@@ -109,7 +109,7 @@ jobs:
         } >> "$GITHUB_ENV"
     - name: Codec libraries (macOS)
       id: codecs
-      timeout-minutes: 15
+      timeout-minutes: 140
       env:
         HOMEBREW_NO_AUTO_UPDATE: "1"
         HOMEBREW_NO_INSTALL_CLEANUP: "1"
@@ -263,7 +263,7 @@ jobs:
         sudo swapon "$dir/build.swap"
         free -h
     - name: Build
-      timeout-minutes: 100
+      timeout-minutes: 150
       shell: bash
       working-directory: src
       run: |
