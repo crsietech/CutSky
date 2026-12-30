@@ -12,14 +12,14 @@ concat-media.workspace = true
 concat-host.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
-resvg = "0.48"
+resvg = "0.49"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 gif = "0.14"
-ureq = "2"
+ureq = "3"
 log = "0.4"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation"] }
 
 [lints]
 workspace = true
