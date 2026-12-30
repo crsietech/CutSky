@@ -1,5 +1,9 @@
 name: Publish CutSky preview packages
 on:
+  workflow_run:
+    workflows: ["CutSky desktop builds"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       run:
@@ -16,15 +20,20 @@ permissions:
 concurrency: cutsky-preview-upload
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main' && github.repository == 'crsietech/CutSky'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'crsietech/CutSky' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.id == 52727116019 &&
+        github.event.workflow_run.head_sha == '81cec5510de3533966674a95678a611297c2b779' &&
+        github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     steps:
       - name: Verify packages and publish to the preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BUILD: ${{ inputs.run }}
-          PLATFORM: ${{ inputs.platform }}
+          BUILD: ${{ inputs.run || github.event.workflow_run.id }}
+          PLATFORM: ${{ inputs.platform || 'macos' }}
         run: |
           set -euo pipefail
           [[ "$BUILD" =~ ^[0-9]+$ ]]
