@@ -1,0 +1,62 @@
+name: Publish CutSky preview packages
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Desktop build run ID from this repository
+        type: string
+        required: true
+      platform:
+        type: choice
+        options: [linux, windows, macos]
+        required: true
+permissions:
+  actions: read
+  contents: write
+concurrency: cutsky-preview-upload
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'crsietech/CutSky'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify packages and publish to the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD: ${{ inputs.run }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GH_REPO/actions/runs/$BUILD")
+          jq -e '.path==".github/workflows/cutsky.yml" and .event=="workflow_dispatch" and .head_branch=="main" and .head_repository.full_name=="crsietech/CutSky"' <<< "$run"
+          sha=$(jq -r .head_sha <<< "$run")
+          tag=v0.2.14-preview.1
+          release=$(gh api "repos/$GH_REPO/releases/tags/$tag")
+          [[ $(jq -r .prerelease <<< "$release") == true ]]
+          # Only publish builds matching the source code in the preview tag.
+          gh api "repos/$GH_REPO/compare/$sha...$tag" | jq -e '.status=="identical" or (.status=="ahead" and (.files|length)<300 and all(.files[]; (.filename|test("^(docs/|[.]github/|README.md$|THIRD_PARTY_NOTICES.md$|scripts/BuildLocalSetup.ps1$|src/crates/concat-text/fonts/LICENSE-)"))))'
+          gh api "repos/$GH_REPO/actions/runs/$BUILD/jobs" --paginate --jq '.jobs[]|select(.conclusion=="success")|.name' > jobs.txt
+          mkdir packages
+          for arch in x86_64 arm64 aarch64; do
+            grep -Fxq "$PLATFORM-$arch" jobs.txt || continue
+            case "$PLATFORM" in
+              linux) name="CutSky-0.2.14-linux-$arch.tar.gz" ;;
+              windows) name="CutSky-0.2.14-windows-$arch-Setup.exe" ;;
+              macos) name="CutSky-macos-$arch.dmg" ;;
+            esac
+            if jq -e --arg name "$name" 'any(.assets[]; .name==$name)' <<< "$release" >/dev/null; then continue; fi
+            gh run download "$BUILD" --name "CutSky-$PLATFORM-$arch" --dir packages
+            file="packages/$name"
+            test -s "$file"
+            file "$file"
+            case "$PLATFORM" in
+              linux)
+                tar -tzf "$file" > files.txt
+                for item in CutSky LICENSE THIRD_PARTY_NOTICES.md CutSky-Guide.html; do grep -Fx "${name%.tar.gz}/$item" files.txt; done ;;
+              windows) file "$file" | grep -q 'PE32+' ;;
+              macos) test "$(tail -c 512 "$file" | head -c 4)" = koly ;;
+            esac
+            (cd packages && sha256sum "$name" > "$name.sha256")
+            gh release upload "$tag" "$file" "$file.sha256"
+          done

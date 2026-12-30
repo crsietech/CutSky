@@ -5,7 +5,7 @@ name: CutSky desktop builds
       platform:
         type: choice
         description: Desktop targets
-        options: [all, macos, linux, windows]
+        options: [all, macos, macos-arm64, macos-x86_64, linux, windows]
         default: all
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
             {"platform": "windows", "arch": "x86_64", "os": "windows-2022", "target": "x86_64-pc-windows-msvc", "ffmpeg": "win64", "ort": "win-x64", "llvm": "win64", "vc": "x64", "inno": "x64compatible", "wix": "x64", "ggml": "variants"}
           ]
       run: |
-        selected=$(jq -c --arg p "$PLATFORM" '{include:map(select($p=="all" or .platform==$p))}' <<< "$TARGETS")
+        selected=$(jq -c --arg p "$PLATFORM" '{include:map(select($p=="all" or .platform==$p or (.platform+"-"+.arch)==$p))}' <<< "$TARGETS")
         echo "matrix=$selected" >> "$GITHUB_OUTPUT"
   app:
     needs: targets
