@@ -51,17 +51,17 @@ Choose the export range, frame rate, codec and bitrate. The preview shows one se
 
 </details>
 
-## Get the desktop app · 0.2.14 preview 1
+## Get the desktop app · 0.2.14 preview 2
 
 Check [Releases](https://github.com/crsietech/CutSky/releases) for published files and [Actions](https://github.com/crsietech/CutSky/actions/workflows/cutsky.yml) for build progress. Only files attached to a release are available for public download. This is a preview. Back up existing projects before editing them.
 
 | System | Build target | How to open it |
 | --- | --- | --- |
-| Windows | [x64 installer](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-0.2.14-windows-x86_64-Setup.exe) | Run the unsigned setup, then search Start for **CutSky**. |
-| macOS | [Intel x64 disk image](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-macos-x86_64.dmg) | Open the DMG and copy CutSky to Applications. This preview is not notarized. A native Apple silicon build is unavailable. |
-| Linux | [x64 archive](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-0.2.14-linux-x86_64.tar.gz) · [ARM64 archive](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.1/CutSky-0.2.14-linux-aarch64.tar.gz) | Extract the whole archive and run `./CutSky` inside it. Keep the adjacent libraries in place. |
+| Windows | [x64 installer](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.2/CutSky-0.2.14-windows-x86_64-Setup.exe) | Run the unsigned setup, then search Start for **CutSky**. |
+| macOS | [Intel x64 disk image](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.2/CutSky-macos-x86_64.dmg) | Open the DMG and copy CutSky to Applications. This preview is not notarized. A native Apple silicon build is unavailable. |
+| Linux | [x64 archive](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.2/CutSky-0.2.14-linux-x86_64.tar.gz) · [ARM64 archive](https://github.com/crsietech/CutSky/releases/download/v0.2.14-preview.2/CutSky-0.2.14-linux-aarch64.tar.gz) | Extract the whole archive and run `./CutSky` inside it. Keep the adjacent libraries in place. |
 
-Each package has a matching SHA-256 checksum on the [release page](https://github.com/crsietech/CutSky/releases/tag/v0.2.14-preview.1). The desktop releases do not include Android or iOS apps. The preview has no automatic installer updates.
+Each package has a matching SHA-256 checksum on the [release page](https://github.com/crsietech/CutSky/releases/tag/v0.2.14-preview.2). The desktop releases do not include Android or iOS apps. The preview has no automatic installer updates.
 
 ## Start a project
 
